@@ -24,6 +24,7 @@ from .page import packet_section
 
 RUNS_LISTED = 30             # cards on the Runs page
 OPS_LINE = re.compile(r'^\d+\. (\S+) \| (\S+) \|')
+NOT_A_BUNDLE = 'Expected known op header at line 1'   # the parse error for plain text
 
 
 def runs_folder(folder=None):
@@ -73,6 +74,24 @@ def tone_for(status):
     return 'danger'
 
 
+def is_no_bundle(stamp, folder=None):
+    """True when Forge was run with no bundle on the clipboard: nothing at
+    all, or text whose first line is not an op (a quick way to open Anvil
+    and the Toolbox). A bundle that starts right and breaks later is a real
+    failure and stays one. False when the run's files can't be read."""
+    base = os.path.join(runs_folder(folder), stamp)
+    try:
+        with open(os.path.join(base, 'bundle.txt'), encoding='utf-8') as handle:
+            bundle = handle.read()
+        with open(os.path.join(base, 'packet.txt'), encoding='utf-8') as handle:
+            packet = handle.read()
+    except OSError:
+        return False
+    if 'Status: FAILED_PARSE' not in packet:
+        return False
+    return not bundle.strip() or NOT_A_BUNDLE in packet
+
+
 def summary(stamp, folder=None):
     """One run summed up from its packet: status, tone, op counts and
     names, changed files."""
@@ -100,7 +119,8 @@ def summary(stamp, folder=None):
     changed = [line[2:].split(' — ')[0].strip()
                for line in packet_section(packet, 'CHANGED').splitlines() if line.startswith('- ')]
     return {'stamp': stamp, 'when': when(stamp), 'status': status, 'tone': tone,
-            'counts': counts, 'op_names': [found.group(2) for found in ops], 'changed': changed}
+            'counts': counts, 'op_names': [found.group(2) for found in ops], 'changed': changed,
+            'no_bundle': is_no_bundle(stamp, folder)}
 
 
 def recent(limit=RUNS_LISTED, folder=None):

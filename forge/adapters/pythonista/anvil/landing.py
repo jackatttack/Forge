@@ -53,11 +53,13 @@ from . import help_page
 from . import aliases_data
 from . import aliases_page
 from . import runs_page
+from . import history as run_history
 from . import toolbox_entry
 from . import toolbox_page
 
 
 # --- Settings ---------------------------------------------------------------
+NO_BUNDLE_NOTE = 'No bundle on the clipboard, so here is the Toolbox. The run is kept in 🕘.'
 
 TITLE = 'Forge'
 EMOJI = '🔨'
@@ -103,6 +105,7 @@ class Landing(object):
         self.projects_board = None       # the Projects page's tile
         self.toolbox_board = None        # the Toolbox page's tile (only with Toolbox installed)
         self.toolbox_group = None        # the group shown on the Toolbox page; None: every tool
+        self.no_bundle_note = None       # the Toolbox page's note after a no-bundle run
         self.showing_history = False     # 🕘 is on: the Run page lists recent runs
         self.help_board = None           # the Help page's tile
         self.help_view = None            # None: the list; ('op', name) or ('doc', kind, name)
@@ -146,8 +149,17 @@ class Landing(object):
         self.plan_auto_open()
         self.refresh_projects()
         self.refresh_runs()
+        # No bundle on the clipboard (Forge run to get to the Toolbox): open
+        # on the Toolbox tab with a note, not on a failure.
+        no_bundle = self.toolbox_board is not None and run_history.is_no_bundle(model.stamp)
+        self.no_bundle_note = NO_BUNDLE_NOTE if no_bundle else None
         self.draw_toolbox()
         toolbox_entry.ensure()
+        if no_bundle:
+            try:
+                self.window.set_page('Toolbox')
+            except Exception:
+                pass
 
     # A run still going
     def start_live(self, live):
@@ -441,7 +453,11 @@ class Landing(object):
         if self.toolbox_board is None:
             return
         try:
-            self.toolbox_board.show(toolbox_page.build_page(self.toolbox_group))
+            page = toolbox_page.build_page(self.toolbox_group)
+            if self.no_bundle_note and hasattr(page, 'parts'):
+                page.parts.insert(0, '<div class="ek-note" style="margin:4px 0 10px">%s</div>'
+                                  % self.no_bundle_note)
+            self.toolbox_board.show(page)
         except Exception as error:
             print('[anvil] toolbox page unavailable: %s' % error)
 
