@@ -28,6 +28,8 @@ return HTML, or None for the plain preview:
     MEMORY    a guide as prose; other MEMORY output as Forge text
     FORGE     help, config, ops and the rest as Forge text
     PROJECTS  lists and briefs as Forge text
+    GIT       upload (dry run or sent), plan and commits: a verdict note,
+              terms, file rows; a dry run offers its real upload to copy
 
 Forge text: the plain text Forge's own commands print, read as prose.
 Underlined and capitalised lines become headings, '- ' lines bullets,
@@ -61,6 +63,8 @@ EXCEPTION_LINE = re.compile(r'^[A-Za-z_][\w.]*(Error|Exception|Exit|Interrupt|Wa
 TEST_FAILURE_LINE = re.compile(r'^(FAIL|ERROR): ')
 HEADING_RULE = re.compile(r'^[=\-]{3,}$')
 TERM_LINE = re.compile(r'^([A-Za-z][\w .()/-]{0,%d}):\s+(\S.*)$' % (TERM_MAX_CHARACTERS - 1))
+LINE_RANGE = re.compile(r'lines (\d+-\d+)')
+GIT_ROWS_SHOWN = 40          # files, plan entries or commits listed before "… more"
 
 
 # --- Attaching the data and choosing a renderer -----------------------------
@@ -163,15 +167,34 @@ def line_blocks(numbers, context, total):
     return blocks
 
 
-def code_rows_html(page, label, label_item, blocks, python):
+def copy_text_for(label):
+    """The path a code header names, as you'd quote it in chat: 'path', or
+    'path:86-119' when the header names a line range."""
+    path, _, rest = str(label).partition('  ·  ')
+    found = LINE_RANGE.search(rest)
+    return '%s:%s' % (path, found.group(1)) if found else path
+
+
+def code_rows_html(page, label, label_item, blocks, python, copy=True):
     """One file in the code view's own markup (its CSS is on every Cards
     page): a path line, then blocks of rows. A row is (css, number, text,
     item): css is 'row', 'row hit', 'row ctx', 'row error' or 'row note';
     item, or None, is what a tap hands back. Built here rather than with
     codeview.rows_section so taps go through page.go, like every other tap
-    on Anvil's page."""
-    out = ['<div class="file"><div class="path"%s>%s</div>'
-           % (page.go(label_item) if label_item is not None else '', escape(label))]
+    on Anvil's page.
+
+    copy: a ⧉ chip beside the path copies it as you'd quote it in chat
+    (copy_text_for). It sits beside the label, not inside it, so a tap on
+    the path still opens the file."""
+    chip = ''
+    if copy and label:
+        text = copy_text_for(label)
+        chip = ('<span%s style="margin-left:8px;padding:1px 7px;border-radius:7px;'
+                'background:var(--wash-strong);color:var(--muted);font-size:12px;'
+                'font-weight:500;white-space:nowrap">⧉ copy</span>'
+                % page.go(('copy_text', text, 'Copied %s' % text)))
+    out = ['<div class="file"><div class="path"><span%s>%s</span>%s</div>'
+           % (page.go(label_item) if label_item is not None else '', escape(label), chip)]
     for block in blocks:
         out.append('<div class="block">')
         for css, number, text, item in block:
@@ -698,6 +721,148 @@ def forge_html(page, row, data, context):
     return forge_text_html(text) if text.strip() else None
 
 
+# --- GIT --------------------------------------------------------------------
+
+def git_html(page, row, data, context):
+    """GIT upload (dry run or sent), plan and commits from the result's
+    data; any other subcommand as Forge text."""
+    drawers = {'upload': git_upload_html, 'plan': git_plan_html, 'commits': git_commits_html}
+    drawer = drawers.get(data.get('subcommand'))
+    if drawer is None:
+        return forge_html(page, row, data, context)
+    return drawer(page, row, data, context)
+
+
+def git_repo(data):
+    return '%s@%s' % (data.get('repo_full') or data.get('repo') or '?', data.get('branch') or 'main')
+
+
+def real_upload_bundle(data):
+    """The same upload as a bundle with CONFIRM: yes, ready to run: a
+    managed project, else a profile, else owner, repo and branch."""
+    lines = ['ENV: pythonista', 'GIT upload']
+    if data.get('project'):
+        lines.append('PROJECT: %s' % data['project'])
+    elif data.get('profile'):
+        lines.append('PROFILE: %s' % data['profile'])
+    else:
+        lines += ['OWNER: %s' % data.get('owner', ''), 'REPO: %s' % data.get('repo', ''),
+                  'BRANCH: %s' % (data.get('branch') or 'main')]
+    lines += ['LOCAL: %s' % data.get('local', ''), 'REMOTE: %s' % (data.get('remote') or '.')]
+    if data.get('message'):
+        lines.append('MESSAGE: %s' % ' '.join(str(data['message']).split()))
+    if data.get('timeout'):
+        lines.append('TIMEOUT: %s' % data['timeout'])
+    lines.append('CONFIRM: yes')
+    return '\n'.join(lines) + '\n'
+
+
+def action_buttons_html(page, actions):
+    """A row of Anvil's buttons from (label, item, kind); kind 'primary' fills."""
+    return '<div class="av-buttons">%s</div>' % ''.join(
+        '<div class="av-button%s"%s>%s</div>' % (' ' + kind if kind else '', page.go(item), escape(label))
+        for label, item, kind in actions)
+
+
+def git_file_rows(page, title, entries, context):
+    """(text, local path) pairs as code rows; a tap opens the device copy."""
+    shown = entries[:GIT_ROWS_SHOWN]
+    block = [('row', None, text, context.open_item(local, 1) if local else None)
+             for text, local in shown]
+    if len(entries) > len(shown):
+        block.append(('row note', None, '… %s: the packet has them all'
+                      % plural(len(entries) - len(shown), 'more'), None))
+    return code_rows_html(page, title, None, [block], False, copy=False)
+
+
+def git_upload_html(page, row, data, context):
+    files = [entry for entry in (data.get('files') or []) if isinstance(entry, dict)]
+    failed = data.get('failed') or []
+    repo = git_repo(data)
+    sha = str(data.get('commit_sha') or '')[:12]
+    count = plural(len(files), 'file')
+    if data.get('dry_run'):
+        verdict = prose.note('%s to %s. Nothing sent yet.' % (count, repo), title='Dry run')
+    elif failed:
+        verdict = prose.note('%d of %s failed to send to %s.' % (len(failed), count, repo),
+                             title='Upload incomplete', kind='warning')
+    else:
+        verdict = prose.note('%s sent to %s%s.' % (count, repo, ' as ' + sha if sha else ''),
+                             title='Uploaded')
+    pairs = [('From', str(data.get('local') or '')),
+             ('Unchanged', str(data.get('unchanged', 0))),
+             ('Size', '%.1f KB' % (float(data.get('size') or 0) / 1024))]
+    blocks = [verdict, prose.terms(pairs)]
+    if data.get('message'):
+        blocks.append(prose.text(str(data['message'])))
+    html = prose.article(*blocks)
+    if files:
+        html += git_file_rows(page, 'Files · %d' % len(files),
+                              [(str(entry.get('remote') or entry.get('local')), entry.get('local'))
+                               for entry in files], context)
+    if data.get('dry_run'):
+        html += action_buttons_html(page, [('⬆ Copy real upload',
+                                            ('copy_text', real_upload_bundle(data),
+                                             'Real upload copied: run Forge to send it'), 'primary')])
+    elif sha:
+        html += action_buttons_html(page, [('⧉ Copy commit %s' % sha,
+                                            ('copy_text', sha, 'Copied commit %s' % sha), '')])
+    return html
+
+
+def git_plan_html(page, row, data, context):
+    counts = data.get('counts') or {}
+    protection = data.get('protection') or {}
+    edits = protection.get('device_edits') or []
+    online = protection.get('online_changes') or []
+    conflicts = protection.get('conflicts') or []
+    repo = git_repo(data)
+    if conflicts:
+        verdict = prose.note('%s changed on both this device and GitHub since the baseline.'
+                             % plural(len(conflicts), 'file'), title='Conflicts', kind='warning')
+    elif online:
+        verdict = prose.note('%s changed on GitHub since the baseline: bring them in before uploading.'
+                             % plural(len(online), 'file'), title='Online changes', kind='warning')
+    elif edits:
+        verdict = prose.note('%s edited on this device, nothing changed online since the baseline.'
+                             % plural(len(edits), 'file'), title='Safe to upload')
+    else:
+        verdict = prose.note('This device and %s match.' % repo, title='In step')
+    tally = ' · '.join('%d %s' % (counts[key], key.replace('_', ' '))
+                       for key in ('update', 'create', 'same', 'local_only', 'blocked') if counts.get(key))
+    pairs = [('Repo', repo), ('Device', str(data.get('local') or ''))]
+    if protection.get('baseline_commit'):
+        pairs.append(('Baseline', str(protection['baseline_commit'])[:12]))
+    if tally:
+        pairs.append(('Files', tally))
+    blocks = [verdict, prose.terms(pairs)]
+    if protection.get('unsafe') and not online and not conflicts:
+        blocks.append(prose.meta("The packet's BLOCK lines are about downloading: "
+                                 "an upload sends these device edits."))
+    html = prose.article(*blocks)
+    entries = [entry for entry in (data.get('entries') or [])
+               if isinstance(entry, dict) and entry.get('action') != 'same']
+    if entries:
+        html += git_file_rows(page, 'Differences · %d' % len(entries),
+                              [('%-7s %s' % (entry.get('action'), entry.get('remote')), entry.get('local'))
+                               for entry in entries], context)
+    return html
+
+
+def git_commits_html(page, row, data, context):
+    commits = [commit for commit in (data.get('commits') or []) if isinstance(commit, dict)]
+    if not commits:
+        return None
+    block = []
+    for commit in commits[:GIT_ROWS_SHOWN]:
+        sha = str(commit.get('sha_short') or str(commit.get('sha') or '')[:12])
+        words = '%s  %s  %s' % (sha, str(commit.get('date') or '')[:10],
+                                commit.get('message_short') or commit.get('message') or '')
+        block.append(('row', None, words, ('copy_text', sha, 'Copied commit %s' % sha)))
+    return (meta_html('Tap a commit to copy its hash.')
+            + code_rows_html(page, 'Commits · %s' % git_repo(data), None, [block], False, copy=False))
+
+
 RENDERERS = {
     'SEARCH': search_html,
     'READ': read_html,
@@ -710,4 +875,5 @@ RENDERERS = {
     'MEMORY': memory_html,
     'FORGE': forge_html,
     'PROJECTS': forge_html,
+    'GIT': git_html,
 }

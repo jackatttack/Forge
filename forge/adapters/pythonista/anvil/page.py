@@ -71,6 +71,7 @@ DIFF_LINES = 12                  # lines of one edit's old or new text shown
 OUTPUT_LINES = 24                # lines of an operation's output when unfolded
 SPACED_WORD_GAP = '   '
 FOLDED, UNFOLDED = '▸', '▾'
+PAGE_ZOOM = 1.12                 # the run page's size: a pinch still zooms on top
 
 
 # --- Items taps hand back ---------------------------------------------------
@@ -196,6 +197,53 @@ def failure_blocks(failure_text):
     return blocks
 
 
+# The line in an op's output that names what really broke ('ModuleNotFoundError: ...').
+ERROR_LINE = re.compile(r'^\s*[A-Za-z_][\w.]*(Error|Exception|Exit|Interrupt)\b')
+
+
+def op_output(model, number):
+    """The lines under '--- op N · …' in the packet's OUTPUT, or []."""
+    lines, inside = [], False
+    for line in packet_section(model.packet, 'OUTPUT').splitlines():
+        if line.startswith('--- op '):
+            if inside:
+                break
+            inside = line.startswith('--- op %d ' % number)
+            continue
+        if inside:
+            lines.append(line)
+    return lines
+
+
+def failure_causes(model):
+    """[(heading, cause, message)] per failure in the packet: heading is
+    Forge's 'Op 7 · RUN path · STATUS' line, cause the last error line of
+    that op's output (None when it has none) and message Forge's own first
+    line ('Script exited with code 1')."""
+    causes, chunk = [], []
+    chunks = []
+    for line in packet_section(model.packet, 'FAILURE').splitlines():
+        if line.startswith('Op ') and ' · ' in line and chunk:
+            chunks.append(chunk)
+            chunk = []
+        chunk.append(line)
+    if chunk:
+        chunks.append(chunk)
+    for chunk in chunks:
+        heading = chunk[0].strip()
+        found = re.match(r'Op (\d+) · ', heading)
+        if not found:
+            continue
+        message = next((line.strip() for line in chunk[1:] if line.strip()), '')
+        cause = None
+        for line in reversed(op_output(model, int(found.group(1)))):
+            if ERROR_LINE.match(line):
+                cause = line.strip()
+                break
+        causes.append((heading, cause, message))
+    return causes
+
+
 def carry_on_blocks(line):
     """A Resume: or Repair: line: its command alone in a block to copy, then
     the line's words with the command shown inline."""
@@ -281,29 +329,60 @@ def outcomes_html(model):
     return '<div class="av-outcomes">%s</div>' % ''.join(rows)
 
 
+RUN_EXIT = re.compile(r'\bexit (\d+)')
+
+
+def hero_html(model):
+    """The run at a glance (editorkit visuals, as in Gallery's Live tab):
+    stat tiles for ops applied, files changed, RUN checks passing and the
+    run's seconds, then one chip per op in its status colour. Without
+    visuals: the outcome bars."""
+    if visuals is None:
+        return outcomes_html(model)
+    total = len(model.rows)
+    worst = ('danger' if model.counts['danger']
+             else 'warning' if model.counts['warning'] else 'success')
+    tiles = [('ops', '%d/%d' % (model.counts['success'], total), '', TONE_COLOURS[worst]),
+             ('changed', len(changed_files(model)))]
+    runs = [row for row in model.rows if row.op == 'RUN']
+    if runs:
+        passed = 0
+        for row in runs:
+            found = RUN_EXIT.search(row.message)
+            if row.tone == 'success' and (found is None or found.group(1) == '0'):
+                passed += 1
+        tiles.append(('runs pass', '%d/%d' % (passed, len(runs)), '',
+                      TONE_COLOURS['success' if passed == len(runs) else 'danger']))
+    elapsed = getattr(model, 'run_elapsed', None) or getattr(model, 'total_seconds', None)
+    if elapsed:
+        tiles.append(('seconds', '%.1f' % elapsed))
+    chips = [('%d · %s' % (row.number, row.op), row.tone, TONE_COLOURS.get(row.tone))
+             for row in model.rows]
+    return visuals.stats(tiles) + visuals.steps(chips)
+
+
 def add_banner(page, model):
-    """The verdict. A clean run is one line; anything else is a card in its
-    status colour with the outcome bars, so trouble is never just a line."""
+    """The verdict, as a card in its status colour on every run (clean too),
+    with the run at a glance under it (hero_html). Without editorkit's
+    visuals a clean run falls back to one line."""
     words, tone = model.verdict
     meta = [model.summary_line(), model.stamp or 'no stamp']
     mode = (model.mode or '').lower()
     if mode and mode != 'dev':
         meta.insert(0, mode.upper())
-    elapsed = getattr(model, 'run_elapsed', None)
-    if elapsed is not None:
-        meta.append('%.1fs' % elapsed)
     meta_text = '  ·  '.join(meta)
     colour = TONE_COLOURS[tone]
-    if is_clean(model):
+    if visuals is None and is_clean(model):
         page.parts.append(
             '<div class="av-verdict-line"><span class="av-verdict-mark" style="color:%s">✓</span>'
             '<span class="av-verdict-words">%s</span><span class="av-meta">%s</span></div>'
             % (colour, escape(words.capitalize()), escape(meta_text)))
         return
+    mark = '✓ ' if is_clean(model) else ''
     page.parts.append(
-        '<div class="av-verdict-card" style="--c:%s"><div class="av-verdict" style="color:%s">%s</div>'
+        '<div class="av-verdict-card" style="--c:%s"><div class="av-verdict" style="color:%s">%s%s</div>'
         '<div class="av-meta">%s</div>%s</div>'
-        % (colour, colour, escape(words.capitalize()), escape(meta_text), outcomes_html(model)))
+        % (colour, colour, mark, escape(words.capitalize()), escape(meta_text), hero_html(model)))
 
 
 def add_outcomes(page, model):
@@ -350,10 +429,33 @@ def add_buttons(page, model=None, history=None, reply=False):
             for label, item in controls))
 
 
-def add_failures(page, model):
+def add_failures(page, model, unfolded=()):
+    """What broke, cause first, in the docs' look (prose): a red callout per
+    failed op, titled with the op, its real error line as a code block and
+    Forge's one-line message under it. Then Forge's own notes folded under a
+    label (a tap opens them), then how to carry on."""
+    causes = failure_causes(model)
+    cause_blocks = []
+    for heading, cause, message in causes:
+        title, _, status = heading.rpartition(' · ')
+        body = []
+        if cause:
+            body.append(prose.code(cause, python=False))
+        words = ' · '.join(part for part in (status, message) if part and part != cause)
+        if words:
+            body.append(prose.text(words))
+        cause_blocks.append(prose.callout(title or heading, *body, kind='danger'))
+    if cause_blocks:
+        page.parts.append(prose.article(*cause_blocks))
     blocks = []
     failure_text = packet_section(model.packet, 'FAILURE')
-    if failure_text:
+    if failure_text and causes:
+        is_open = 'failure' in set(unfolded)
+        section_label(page, "Forge's notes", fold='failure', is_open=is_open)
+        if is_open:
+            blocks.append(prose.callout('What went wrong', *failure_blocks(failure_text),
+                                        kind='danger'))
+    elif failure_text:
         blocks.append(prose.callout('What went wrong', *failure_blocks(failure_text),
                                     kind='danger'))
     else:
@@ -370,9 +472,10 @@ def add_failures(page, model):
 
 
 def waiting_html(page, item, answer, unfolded=()):
-    """One requested item (an EDITOR OPEN, ASK, CHECK or NOTE) as a row,
-    numbered as in the reply block. An answered ASK folds to its question
-    and answer; a tap opens it again to change the answer."""
+    """One requested item (an EDITOR OPEN, ASK, PICK, SCALE, CHECK or NOTE) as
+    a row, numbered as in the reply block. An answered ASK or SCALE folds to
+    its question and answer; a tap opens it again. A PICK stays open (tick
+    several). A CHECK ticks done, or says it couldn't be tested."""
     kind, number = item['kind'], item['number']
     value = answer.get('value')
     number_html = '<span class="av-num">%s</span>' % number
@@ -384,7 +487,7 @@ def waiting_html(page, item, answer, unfolded=()):
     if kind == 'note':
         return '<div class="av-wait">%s</div>' % line(item['text'])
 
-    if kind == 'ask' and item.get('skipped'):
+    if kind in ('ask', 'pick', 'scale') and item.get('skipped'):
         return ('<div class="av-wait">%s<div class="av-skipped">not asked: the run was not clean'
                 ' \u2014 answer after the fix</div></div>' % line(item['text']))
 
@@ -404,12 +507,43 @@ def waiting_html(page, item, answer, unfolded=()):
         if item.get('skipped'):
             return ('<div class="av-wait">%s<div class="av-skipped">skipped: the run was not clean</div></div>'
                     % line(item['text']))
+        couldnt = value == run_items.CHECK_COULDNT
+        box = '☑' if value is True else ('⊘' if couldnt else '☐')
         return ('<div class="av-wait av-check%s"%s>%s<span class="av-box">%s</span>'
                 '<span class="av-wait-text">%s</span></div>'
-                % (' on' if value else '', page.go(check_item(number)), number_html,
-                   '☑' if value else '☐', escape(item['text'])))
+                '<div class="av-choices av-check-alt"><div class="av-choice%s"%s>couldn\u2019t test</div></div>'
+                % (' on' if value is True else '', page.go(check_item(number)), number_html,
+                   box, escape(item['text']),
+                   ' on' if couldnt else '', page.go(('check_couldnt', number))))
+
+    if kind == 'pick':
+        chosen = list(value or [])
+        choices = ''.join(
+            '<div class="av-choice%s"%s>%s%s</div>'
+            % (' on' if option in chosen else '', page.go(('pick', number, option)),
+               '✓ ' if option in chosen else '', escape(option))
+            for option in item.get('options') or [])
+        aside = ('<div class="av-typed">%d picked</div>' % len(chosen)) if chosen else ''
+        return ('<div class="av-wait">%s<div class="av-choices">%s</div>%s</div>'
+                % (line(item['text']), choices, aside))
 
     fold = ('ask', number)
+    if kind == 'scale':
+        answered = isinstance(value, (int, float)) and not isinstance(value, bool)
+        if answered and fold not in unfolded:
+            return ('<div class="av-wait av-done"%s>%s<div class="av-answer">→ %g/10</div></div>'
+                    % (page.go(fold_item(fold)), line(item['text']), value))
+        choices = ''.join(
+            '<div class="av-choice av-scale%s"%s>%d</div>'
+            % (' on' if answered and value == score else '', page.go(answer_item(number, score)), score)
+            for score in range(11))
+        ends = ''
+        if item.get('low') or item.get('high'):
+            ends = ('<div class="av-scale-ends"><span>0 · %s</span><span>10 · %s</span></div>'
+                    % (escape(item.get('low') or ''), escape(item.get('high') or '')))
+        return ('<div class="av-wait">%s<div class="av-choices">%s</div>%s</div>'
+                % (line(item['text']), choices, ends))
+
     options = list(item.get('options') or [])
     typed = bool(value) and value not in options
     status_badge = ''
@@ -513,9 +647,10 @@ def touched_files(model):
 
 
 def add_touched(page, model):
-    """Touched files as the Toolbox draws files (Home, Find): a card each.
-    Without the Toolbox's file cards, slim rows: name, folder, a tag when
-    edited; a tap opens the file either way."""
+    """Touched files as the Toolbox draws files (Home, Find): a card each,
+    with small actions: copy its path, copy the whole file, and for Python
+    run it through Forge. Without the Toolbox's file cards, slim rows: name,
+    folder, a tag when edited; a tap opens the file either way."""
     paths, edited = touched_files(model)
     if not paths:
         return
@@ -526,9 +661,14 @@ def add_touched(page, model):
 
     if filecards is not None:
         root = model.project_root
-        page.grid([filecards.file_card(os.path.join(root, path), open_item(path, 1),
+        made = []
+        for path in paths:
+            card = filecards.file_card(os.path.join(root, path), open_item(path, 1),
                                        where=os.path.dirname(path) or '.')
-                   for path in paths], min_width=filecards.CARD_WIDTH)
+            if hasattr(card, '_replace'):        # cards.Card is a namedtuple: replace, never assign
+                card = card._replace(actions=tuple(card.actions or ()) + tuple(touched_actions(path)))
+            made.append(card)
+        page.grid(made, min_width=filecards.CARD_WIDTH)
         return
     rows = []
     for path in paths:
@@ -538,6 +678,16 @@ def add_touched(page, model):
                     % (page.go(open_item(path, 1)), escape(os.path.basename(path)),
                        escape(os.path.dirname(path) or '.'), tag))
     page.parts.append('<div class="av-group">%s</div>' % ''.join(rows))
+
+
+def touched_actions(path):
+    """A touched file's card actions: ⧉ path, 📋 copy (the whole file) and,
+    for Python, ▶ run (a RUN bundle, run through Forge at once)."""
+    actions = [cards.Action('⧉ path', ('copy_text', path, 'Path copied: %s' % path)),
+               cards.Action('📋 copy', ('copy_file', path))]
+    if path.endswith('.py'):
+        actions.append(cards.Action('▶ run', ('run_file', path)))
+    return actions
 
 
 def plain_output_html(row):
@@ -608,7 +758,7 @@ def build_page(model, unfolded=(), arriving=False, items=(), answers=None, histo
     page.parts.append('<div class="av-page%s">' % (' av-arrive' if arriving else ''))
     add_banner(page, model)
     add_buttons(page, model, history, reply=reply)
-    add_failures(page, model)
+    add_failures(page, model, unfolded)
     add_waiting(page, items, answers, unfolded)
     add_operations(page, model, unfolded)
     add_changed(page, model, unfolded)
@@ -828,4 +978,22 @@ def tile_css():
     """CSS for a tile showing Anvil's pages: visuals, file cards, and Anvil's look."""
     vis_css = visuals.CSS if visuals is not None else ''
     cards_css = filecards.CSS if filecards is not None else ''
-    return vis_css + cards_css + CSS
+    return vis_css + cards_css + CSS + HERO_CSS + '.av-page { zoom: %s; }\n' % PAGE_ZOOM
+
+
+# The verdict's at-a-glance tiles and the failure cause cards (2026-11-30).
+HERO_CSS = """
+.av-verdict-card .ek-vis-stats { margin-top: 10px; }
+.av-verdict-card .ek-vis-stat-val { font-size: 20px; }
+.av-verdict-card .ek-vis-steps { margin-top: 8px; }
+.av-cause { margin: 10px 0; padding: 12px 14px; border-radius: 12px; background: var(--wash);
+            box-shadow: inset 3px 0 0 #FF5A5F; }
+.av-cause-op { font: 600 12px/1.3 Menlo, monospace; color: var(--muted); }
+.av-cause-line { margin-top: 6px; font: 600 15px/1.45 Menlo, monospace; color: var(--text);
+                 white-space: pre-wrap; word-break: break-word; }
+.av-cause-msg { margin-top: 6px; font-size: 14px; color: var(--muted); }
+.av-choice.av-scale { min-width: 30px; text-align: center; padding-left: 8px; padding-right: 8px; }
+.av-scale-ends { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted);
+                 margin: 2px 4px 0; }
+.av-check-alt { margin: -4px 0 6px 34px; }
+"""

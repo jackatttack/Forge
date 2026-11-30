@@ -23,8 +23,9 @@ import os
 
 RUNS_FOLDER = os.path.expanduser('~/.forge/artifacts/runs')
 ANSWERS_FILE = 'anvil.json'
-ANSWERABLE = ('ask', 'check')        # kinds that go into the reply as answers
-NEEDS_CLEAN_RUN = ('open', 'check', 'ask')  # kinds held when the run was not clean:
+ANSWERABLE = ('ask', 'pick', 'scale', 'check')   # kinds that go into the reply as answers
+CHECK_COULDNT = 'couldnt_test'       # a CHECK's third state, beside done (True) and not done
+NEEDS_CLEAN_RUN = ('open', 'check', 'ask', 'pick', 'scale')  # kinds held when the run was not clean:
                                             # a device question about work that did not land is moot
 
 
@@ -65,9 +66,14 @@ def answerable(items):
 
 
 def is_answered(item, answers):
+    """A CHECK is answered when done or couldn't-test, a SCALE by any number
+    (0 included), a PICK by one choice or more, an ASK by any answer."""
     value = ((answers or {}).get(str(item['number'])) or {}).get('value')
-    if item.get('kind') == 'check':
-        return value is True
+    kind = item.get('kind')
+    if kind == 'check':
+        return value is True or value == CHECK_COULDNT
+    if kind == 'scale':
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
     return bool(value)
 
 
@@ -132,17 +138,27 @@ def reply_text(stamp, items, answers):
     for item in items:
         kind, number = item.get('kind'), item['number']
         value = ((answers or {}).get(str(number)) or {}).get('value')
-        if kind == 'ask':
+        if kind in ('ask', 'pick', 'scale'):
             if item.get('skipped'):
                 outcome = 'held (the run was not clean)'
+            elif not is_answered(item, answers):
+                outcome = 'not answered'
+            elif kind == 'pick':
+                outcome = ', '.join(str(choice) for choice in value)
+            elif kind == 'scale':
+                outcome = '%g/10' % value
             else:
-                outcome = value if value else 'not answered'
-            lines.append('%d. ASK %s -> %s' % (number, item['text'], outcome))
+                outcome = value
+            lines.append('%d. %s %s -> %s' % (number, kind.upper(), item['text'], outcome))
         elif kind == 'check':
             if item.get('skipped'):
                 outcome = 'skipped (the run was not clean)'
+            elif value is True:
+                outcome = 'done'
+            elif value == CHECK_COULDNT:
+                outcome = "couldn't test"
             else:
-                outcome = 'done' if value is True else 'not done'
+                outcome = 'not done'
             lines.append('%d. CHECK %s -> %s' % (number, item['text'], outcome))
         elif kind == 'open' and item.get('skipped'):
             reason = 'file not found' if item.get('missing') else 'the run was not clean'

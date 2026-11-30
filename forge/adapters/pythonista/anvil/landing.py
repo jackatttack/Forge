@@ -416,6 +416,17 @@ class Landing(object):
             command = run_page.carry_on_command(self.model)
             self.copy(command and 'ENV: pythonista\n%s\n' % command,
                       'Bundle copied: run Forge to carry on', 'Nothing to carry on')
+        elif action == 'copy_file':
+            self.copy_file(item[1])
+        elif action == 'pick':
+            self.toggle_pick(item[1], item[2])
+        elif action == 'check_couldnt':
+            self.set_check_couldnt(item[1])
+        elif action == 'run_file':
+            # Through Forge, so the run comes back as a packet like any other.
+            self.copy('ENV: pythonista\nRUN %s\n' % item[1], 'RUN bundle copied')
+            from . import run_forge
+            run_forge.run_clipboard_bundle(say)
 
     def copy(self, text, done, nothing='Nothing to copy'):
         if not text:
@@ -423,6 +434,18 @@ class Landing(object):
             return
         clip.set_text(text)
         say(done)
+
+    def copy_file(self, path):
+        """Copy a touched file's whole text (project-relative path)."""
+        import os
+        full = os.path.join(self.model.project_root or '', path)
+        try:
+            with open(full, encoding='utf-8') as handle:
+                text = handle.read()
+        except (OSError, UnicodeDecodeError) as error:
+            say('Could not read %s: %s' % (path, error))
+            return
+        self.copy(text, 'Copied %s (%d lines)' % (os.path.basename(path), text.count('\n') + 1))
 
     def copy_reply(self):
         if not self.model.packet:
@@ -511,7 +534,22 @@ class Landing(object):
         self.draw()
 
     def toggle_check(self, number):
-        self.set_answer(number, not self.answer_value(number))
+        """The box: done, or back to not done."""
+        self.set_answer(number, self.answer_value(number) is not True)
+
+    def set_check_couldnt(self, number):
+        """couldn't test, or back to not done when tapped again."""
+        couldnt = run_items.CHECK_COULDNT
+        self.set_answer(number, False if self.answer_value(number) == couldnt else couldnt)
+
+    def toggle_pick(self, number, option):
+        """Tick or untick one PICK choice; the answer is the ticked list."""
+        chosen = list(self.answer_value(number) or [])
+        if option in chosen:
+            chosen.remove(option)
+        else:
+            chosen.append(option)
+        self.set_answer(number, chosen)
 
     def ask_other(self, number):
         """A typed answer, in the composer, with the question quoted above."""
