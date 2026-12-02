@@ -20,6 +20,10 @@ Return it in one clean, copyable code block. Do not explain it first.
 Wait for the returned packet. Inspect it, then ask:
 What are we working on?
 
+If this guide arrived in a packet the user ran themselves, with MAP and
+FORGE ops beside it, orientation is done: read the whole packet, then ask
+the question.
+
 Do not assume the task is Forge itself. If already working on a task, continue
 that task rather than restarting orientation.
 
@@ -44,6 +48,16 @@ ESSENTIAL RULES
 - Use BRANCH before risky work when useful. Inspect recovery contracts before
   using REVERT. Do not assume arbitrary program effects can be undone.
 - Respect project instructions, runtime requirements and human-owned code.
+
+OPTIONAL EXTRAS
+---------------
+
+Plain operations are the whole language. These are extras, never required:
+
+- WHY: <one line> on any operation says why it is there. A host may show it
+  beside the change. Use it on changes worth the user's look.
+- REVERT <stamp> with OP: N undoes one operation of a run, not the whole
+  run. With several operations on one file, undo the latest first.
 
 FOCUSED GUIDES
 --------------

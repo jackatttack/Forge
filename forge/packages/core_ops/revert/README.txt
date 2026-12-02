@@ -74,8 +74,23 @@ the staging file's permissions.
 
 ## Directives
 
-REVERT has no user-written directives. The run stamp is written on the
-operation line. ARGS is internal parser plumbing for that positional stamp.
+The run stamp is written on the operation line. OP: N is the one directive
+you write (see One operation). ARGS is internal parser plumbing for that
+positional stamp.
+
+## One operation
+
+Undo one operation of a run with OP: N, its number in that run's OPS list:
+
+    REVERT 20260831_120000
+    OP: 3
+
+Only that operation's files are restored, to their state just before it
+ran. Each file must still match its state just after that operation, so
+when several operations changed one file, undo the latest first. The undo
+is a run of its own: REVERT its stamp to redo the operation. An operation
+that changed no files has nothing to undo and is refused. A refused undo
+starts "Cannot undo op N" and names any later operation to undo first.
 
 ## BRANCH versus REVERT
 

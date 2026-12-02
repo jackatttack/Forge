@@ -118,9 +118,11 @@ def summary(stamp, folder=None):
         tone = 'success'
     changed = [line[2:].split(' — ')[0].strip()
                for line in packet_section(packet, 'CHANGED').splitlines() if line.startswith('- ')]
+    op_names = [found.group(2) for found in ops]
+    undo = tone == 'success' and bool(op_names) and all(name == 'REVERT' for name in op_names)
     return {'stamp': stamp, 'when': when(stamp), 'status': status, 'tone': tone,
-            'counts': counts, 'op_names': [found.group(2) for found in ops], 'changed': changed,
-            'no_bundle': is_no_bundle(stamp, folder)}
+            'counts': counts, 'op_names': op_names, 'changed': changed,
+            'no_bundle': is_no_bundle(stamp, folder), 'undo': undo}
 
 
 def recent(limit=RUNS_LISTED, folder=None):

@@ -20,6 +20,8 @@ TONE_ORDER = ('success', 'warning', 'danger')
 STRIP_DOT_SIZE = 18          # px; one dot per run in the strip above the cards
 NO_BUNDLE_WORD = 'No bundle'
 NO_BUNDLE_COLOUR = 'var(--muted)'
+UNDO_WORD = 'Undo'                 # a clean run of only REVERTs (history.summary)
+UNDO_COLOUR = '#A78BFA'            # soft violet: not new work, not a failure
 REFRESH = ('runs_refresh',)
 BACK_TO_RUN = ('history_close',)
 
@@ -31,20 +33,27 @@ def counts_words(counts):
 
 def verdict(summary):
     """(word, colour) for a run's card and dot. A run with no bundle on the
-    clipboard is grey, not a failure."""
+    clipboard is grey and a clean run of only REVERTs is violet: neither is
+    new work, and neither is a failure."""
     if summary.get('no_bundle'):
         return NO_BUNDLE_WORD, NO_BUNDLE_COLOUR
+    if summary.get('undo'):
+        return UNDO_WORD, UNDO_COLOUR
     return VERDICT_WORDS[summary['tone']], run_page.TONE_COLOURS[summary['tone']]
 
 
 def tally_words(summaries):
-    """'24 clean · 2 failed · 9 no bundle' across the runs shown."""
+    """'24 clean · 3 undo · 2 failed · 9 no bundle' across the runs shown."""
     counts = {}
     for summary in summaries:
-        key = 'no_bundle' if summary.get('no_bundle') else summary['tone']
+        key = ('no_bundle' if summary.get('no_bundle')
+               else 'undo' if summary.get('undo') else summary['tone'])
         counts[key] = counts.get(key, 0) + 1
     words = ['%d %s' % (counts[tone], VERDICT_WORDS[tone].lower())
              for tone in TONE_ORDER if counts.get(tone)]
+    if counts.get('undo'):
+        words.insert(1 if counts.get('success') else 0,
+                     '%d %s' % (counts['undo'], UNDO_WORD.lower()))
     if counts.get('no_bundle'):
         words.append('%d %s' % (counts['no_bundle'], NO_BUNDLE_WORD.lower()))
     return ' · '.join(words)

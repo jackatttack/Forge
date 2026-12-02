@@ -849,3 +849,110 @@ def revert_run(
         on_change=on_change,
         report=report,
     )
+
+
+def revert_op(
+    project_root, stamp, op_number, mode='dev', environment=None,
+    on_change=None, report=None,
+):
+    """Undo one operation of a stored run, under REVERT's drift rule.
+
+    Builds a small manifest from operation N's own touched files (each
+    file's state just before and just after that operation) and restores
+    it through the same restore_manifest as a whole-run REVERT. Each file
+    must still match its state just after the operation, so when several
+    operations changed one file only the latest can be undone first. The
+    undo is recorded like any REVERT: reverting its run redoes the op.
+
+    Every refusal starts 'Cannot undo op N of run <stamp>:', so the
+    packet's hint is REVERT's undo hint rather than the one for finding
+    a stamp.
+    """
+    from .content_records import manifest_change
+    from .recovery import restore_manifest
+
+    def refuse(reason):
+        if report is not None:
+            report['status'] = 'FAILED_RECOVERY'
+        return False, 'Cannot undo op %s of run %s: %s' % (op_number, stamp, reason)
+
+    manifest, error = read_manifest(
+        project_root, stamp, mode=mode, environment=environment,
+    )
+    if error:
+        return refuse(error)
+
+    text = read_text(
+        project_root, stamp, 'run.json', mode=mode, environment=environment,
+    )
+    if text is None:
+        return refuse('its run record was not found')
+    try:
+        run = json.loads(text)
+    except ValueError as e:
+        return refuse('its run record is unreadable (%s)' % e)
+
+    results = run.get('results') or []
+    if not 1 <= op_number <= len(results):
+        return refuse('the run has %d operation(s)' % len(results))
+
+    items = [
+        item for item in (results[op_number - 1].get('touched') or [])
+        if isinstance(item, dict)
+    ]
+    if not items:
+        return refuse('it changed no files, so there is nothing to undo')
+
+    try:
+        touched = [manifest_change(item) for item in items]
+    except (ValueError, KeyError) as e:
+        return refuse('it cannot be undone on its own (%s)' % e)
+
+    op_manifest = dict(manifest)
+    op_manifest['touched'] = touched
+    ok, message = restore_manifest(
+        project_root,
+        _run_dir(project_root, stamp, mode=mode, environment=environment),
+        op_manifest,
+        on_change=on_change,
+        report=report,
+    )
+    result = results[op_number - 1]
+    label = ' '.join(
+        str(part) for part in (result.get('op'), result.get('target')) if part
+    )
+    if ok:
+        return True, (
+            'Undid op %d%s of run %s. %s Redo: REVERT this run\'s stamp.'
+            % (op_number, ' · ' + label if label else '', stamp, message)
+        )
+    return False, 'Cannot undo op %d of run %s: %s. %s' % (
+        op_number, stamp, message.rstrip('.'),
+        _undo_order_hint(results, op_number, items, stamp),
+    )
+
+
+def _undo_order_hint(results, op_number, items, stamp):
+    """What to do when one op cannot be undone: name the later ops of the
+    same run that changed the same files (undo those first, newest first),
+    or say the file was edited after the run."""
+    paths = set((item.get('root') or '', item.get('rel')) for item in items)
+    later = []
+    for number in range(op_number + 1, len(results) + 1):
+        touched = results[number - 1].get('touched') or []
+        if any(
+            isinstance(item, dict)
+            and (item.get('root') or '', item.get('rel')) in paths
+            for item in touched
+        ):
+            later.append(number)
+    if later:
+        return (
+            'Later ops in that run changed the same file (%s): undo them '
+            'first, newest first: REVERT %s OP: %d.'
+            % (', '.join('op %d' % n for n in later), stamp, later[-1])
+        )
+    return (
+        'The file was changed after that run; REVERT refuses rather than '
+        'lose that newer work.'
+    )

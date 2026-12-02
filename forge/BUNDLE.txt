@@ -144,6 +144,19 @@ Directives belong to the operation above them. Each op accepts its own
 set; FORGE help <OP> lists them. A directive may appear once per
 operation; repeating one is a parse error.
 
+WHY: is accepted on every operation. It is one short line saying why the
+operation is there, kept with the run so a presenter can show it beside
+the change it explains:
+
+    REPLACE app.py::main
+    WHY: main now exits early when there is nothing to do
+    BEGIN_BODY
+    def main():
+        return True
+    END_BODY
+
+Put WHY on changes worth a person's look, not on every read.
+
 
 BLOCKS
 ------

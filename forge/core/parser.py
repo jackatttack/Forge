@@ -142,6 +142,13 @@ def _body_mode(spec):
     return mode
 
 
+# Directives every operation accepts, on top of its own spec. WHY is one
+# short line saying why the operation is there; it is kept with the parsed
+# op in the run record so presenters can show it beside the change.
+COMMON_DIRECTIVES = frozenset(['WHY'])
+WHY_LIMIT = 160
+
+
 def _validate_shape(ops):
     errors = []
 
@@ -151,8 +158,22 @@ def _validate_shape(ops):
         body = parsed_op.get('body') or ''
         spec = OP_SPECS.get(op_name) or {}
 
-        allowed = set(spec.get('allowed_directives') or [])
+        allowed = set(spec.get('allowed_directives') or []) | COMMON_DIRECTIVES
         required = set(spec.get('required_directives') or [])
+
+        why = directives.get('WHY')
+        if why is not None:
+            why = str(why).strip()
+            if not why:
+                errors.append(
+                    'WHY needs a short reason after the colon\nOP: %s' % op_name
+                )
+            elif len(why) > WHY_LIMIT:
+                errors.append(
+                    'WHY is %d characters; keep it to one short line of at most '
+                    '%d (longer explanation belongs in the chat)\nOP: %s'
+                    % (len(why), WHY_LIMIT, op_name)
+                )
 
         for key in sorted(directives.keys()):
             if key not in allowed:

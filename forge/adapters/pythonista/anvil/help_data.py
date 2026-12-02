@@ -208,6 +208,22 @@ def guides(workspace):
     return found
 
 
+def toolbox_lessons(workspace):
+    """[(title, path)] for Toolbox's lessons (Documents/Toolbox/lessons),
+    paths relative to workspace; [] when they are not installed."""
+    import os
+    folder = os.path.join(workspace or '', 'Toolbox', 'lessons')
+    try:
+        names = sorted(name for name in os.listdir(folder) if name.endswith('.py'))
+    except OSError:
+        return []
+    found = []
+    for name in names:
+        words = name[:-3].split('_', 1)[-1].replace('_', ' ')
+        found.append((words[:1].upper() + words[1:], 'Toolbox/lessons/' + name))
+    return found
+
+
 def find_doc(kind, name, workspace):
     for doc in docs() + guides(workspace):
         if doc.kind == kind and doc.name == name:

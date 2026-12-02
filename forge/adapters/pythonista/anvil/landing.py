@@ -48,6 +48,7 @@ from . import page as run_page
 from . import projects as project_data
 from . import projects_page
 from . import history as run_history
+from . import help_content
 from . import help_data
 from . import help_page
 from . import aliases_data
@@ -85,6 +86,10 @@ def say(words):
         console.hud_alert(words)
     except Exception:
         pass
+
+
+SETTINGS_ICON = '⚙️'              # the header button for Anvil settings (aliases)
+SETTINGS_SIZE = (360, 480)
 
 
 def show_page(board, page, keep_scroll):
@@ -173,13 +178,16 @@ class Landing(object):
         self.settle_due = None
         if self.typing is not None:
             self.close_typing()
+        quiet = quiet_active()
         if self.window is None or self.window.place in GONE_PLACES:
             self.build_window()
             self.draw_live(keep_scroll=False)
-            self.land()
+            if not quiet:
+                self.land()
         else:
             self.draw_live(keep_scroll=False)
-            self.window.show()
+            if not quiet:
+                self.window.show()
 
     def follow_live(self):
         if self.showing_history:
@@ -223,10 +231,17 @@ class Landing(object):
             self.window.minimise()
 
     def build_window(self):
+        """Anvil's window: Run, Runs, Toolbox (when editorkit's Toolbox is
+        installed) and Help. Aliases live in ⚙️ Anvil settings, a window of
+        their own (open_settings); Projects is not part of Anvil any more."""
         self.window = ek.Window(TITLE, emoji=EMOJI, key=WINDOW_KEY, size=FIRST_SIZE)
         self.board = tiles.Cards(self.window, on_pick=self.picked, zoom_key=WINDOW_KEY,
                                  extra_css=run_page.tile_css())
         self.window.add_page('Run', self.board)
+        self.runs_board = tiles.Cards(self.window, on_pick=self.picked,
+                                      zoom_key=WINDOW_KEY + '-runs',
+                                      extra_css=run_page.tile_css())
+        self.window.add_page('Runs', self.runs_board)
         if toolbox_page.available():
             self.toolbox_board = tiles.Cards(self.window, on_pick=self.toolbox_picked,
                                              zoom_key=WINDOW_KEY + '-toolbox',
@@ -236,28 +251,18 @@ class Landing(object):
                                       zoom_key=WINDOW_KEY + '-help',
                                       extra_css=run_page.tile_css() + help_page.CSS)
         self.window.add_page('Help', self.help_board)
-        self.aliases_board = tiles.Cards(self.window, on_pick=self.picked,
-                                         zoom_key=WINDOW_KEY + '-aliases',
-                                         extra_css=(run_page.tile_css() + help_page.CSS
-                                                    + aliases_page.CSS))
-        self.window.add_page('Aliases', self.aliases_board)
-
-        if project_data.available(self.workspace()):   # only with PROJECTS' catalogue
-            self.projects_board = tiles.Cards(self.window, on_pick=self.picked,
-                                              zoom_key=WINDOW_KEY + '-projects',
-                                              extra_css=run_page.tile_css())
-            self.window.add_page('Projects', self.projects_board)
         try:
             self.window.set_page('Run')
         except Exception:
             pass
 
-        self.window.add_button(HISTORY_ICON, self.toggle_history, name='history')
+        self.window.add_button(SETTINGS_ICON, self.open_settings, name='settings')
         self.opener = ek.Opener(self.window)
         self.window.every(self.tick)
         self.draw_help()
-        self.draw_aliases()
         self.draw_toolbox()
+        if self.load_recent_runs():
+            self.draw_runs(keep_scroll=False)
 
     def draw(self, keep_scroll=True):
         """Redraw the Run page: the run list while 🕘 is on, the live run
@@ -281,23 +286,17 @@ class Landing(object):
         self.arriving = False
 
     def show_history_button(self):
-        """🕘 lit while the run list is showing."""
-        try:
-            self.window.set_button('history', on=self.showing_history)
-        except Exception:
-            pass
+        """Runs is a tab now (2026-12-02): there is no 🕘 button to light."""
+        return
 
     def toggle_history(self, *ignored):
-        """🕘 and ◀ Back to run: swap the Run page between the run and
-        Forge's recent runs, starting at the top."""
-        self.showing_history = not self.showing_history
-        if self.showing_history:
-            self.load_recent_runs()
+        """◀ Back to run on the Runs tab: go to the Run tab. (Runs has been
+        its own tab since 2026-12-02; this name stays for the tap item.)"""
+        self.showing_history = False
         try:
             self.window.set_page('Run')
         except Exception:
             pass
-        self.draw(keep_scroll=False)
 
     def land(self):
         """A new window goes to the console when it can, else over the code."""
@@ -382,15 +381,28 @@ class Landing(object):
         elif action == 'history_close':
             self.toggle_history()
         elif action == 'help_op':
+            self.help_parent = self.help_section_view()
             self.help_view = ('op', item[1])
             self.note_opened('Help')
             self.draw_help()
         elif action == 'help_doc':
+            self.help_parent = self.help_section_view()
             self.help_view = ('doc', item[1], item[2])
             self.note_opened('Help')
             self.draw_help()
+        elif action == 'help_section':
+            self.help_parent = None
+            self.help_view = ('section', item[1])
+            self.note_opened('Help')
+            self.draw_help()
+        elif action == 'help_lesson':
+            self.open_help_lesson(item[1])
         elif action == 'help_back':
-            self.close_help()
+            self.step_help_back()
+            if self.help_view is None:
+                self.close_help()
+            else:
+                self.draw_help()
         elif action == 'alias':
             self.open_alias(item[1])
         elif action == 'alias_new':
@@ -409,6 +421,10 @@ class Landing(object):
             self.close_alias()
         elif action == 'copy_text':
             self.copy(item[1], item[2])
+        elif action == 'run_text':
+            self.copy(item[1], 'Bundle copied: running Forge')
+            from . import run_forge
+            run_forge.run_clipboard_bundle(say)
         elif action == 'copy_revert':
             self.copy('ENV: pythonista\nREVERT %s\n' % self.model.stamp,
                       'REVERT bundle copied: run Forge to undo %s' % self.model.stamp)
@@ -416,6 +432,8 @@ class Landing(object):
             command = run_page.carry_on_command(self.model)
             self.copy(command and 'ENV: pythonista\n%s\n' % command,
                       'Bundle copied: run Forge to carry on', 'Nothing to carry on')
+        elif action == 'show_op':
+            self.show_op(item[1])
         elif action == 'copy_file':
             self.copy_file(item[1])
         elif action == 'pick':
@@ -434,6 +452,32 @@ class Landing(object):
             return
         clip.set_text(text)
         say(done)
+
+    def show_run_quietly(self, model, items, note):
+        """A run started from the op window (undo, redo): record it as usual,
+        but keep Anvil folded and the editor in front, and say note. A run
+        that was not clean shows normally: that needs a look."""
+        self.show_run(model, items)
+        if model.verdict[1] != 'success':
+            return
+        if self.window is not None and self.window.place not in GONE_PLACES:
+            self.window.minimise()
+        self.reveal_editor()
+        say(note)
+
+    def show_op(self, number):
+        """🔍 Show me: the op window beside the op's file (op_window.py)."""
+        if not self.model or not 1 <= number <= len(self.model.rows):
+            return
+        from . import op_window
+        try:
+            shown = op_window.show(self, self.model.rows[number - 1],
+                                   self.model.stamp, self.model.project_root)
+        except Exception as error:
+            say('Show me did not open: %s' % error)
+            return
+        if shown is None:
+            say('Op %d changed no project file to show' % number)
 
     def copy_file(self, path):
         """Copy a touched file's whole text (project-relative path)."""
@@ -604,6 +648,7 @@ class Landing(object):
         self.show_back_button()
 
     def help_page(self):
+        """The page Help shows: an op, a doc, a section, or the home page."""
         view = self.help_view
         if view and view[0] == 'op':
             op = help_data.op_help(view[1])
@@ -613,9 +658,65 @@ class Landing(object):
             doc = help_data.find_doc(view[1], view[2], self.workspace())
             if doc is not None:
                 return help_page.build_doc(doc, help_data.doc_text(doc))
+        elif view and view[0] == 'section':
+            key = view[1]
+            if key == 'ops':
+                return help_page.build_section(key, ops=help_data.ops())
+            if key == 'docs':
+                return help_page.build_section(key, docs=help_data.docs(),
+                                               guides=help_data.guides(self.workspace()))
+            if key == 'lessons':
+                return help_page.build_section(
+                    key, toolbox_lessons=help_data.toolbox_lessons(self.workspace()))
+            return help_page.build_section(key)
         self.help_view = None
-        return help_page.build_list(help_data.ops(), help_data.docs(),
-                                    help_data.guides(self.workspace()))
+        return help_page.build_home()
+
+    def help_section_view(self):
+        """The section showing now, or None: where an op or doc goes back to."""
+        view = self.help_view
+        return view if view and view[0] == 'section' else None
+
+    def step_help_back(self):
+        """One level up in Help: an op or doc back to the section it was
+        opened from, anything else to the home page."""
+        view = self.help_view
+        parent = getattr(self, 'help_parent', None) if view and view[0] in ('op', 'doc') else None
+        self.help_parent = None
+        self.help_view = parent
+        if parent:
+            self.note_opened('Help')
+
+    def open_help_lesson(self, key):
+        """A Forge lesson in a window of its own, so Help stays where it was.
+        One lesson window, reused: a second lesson replaces the first."""
+        lesson = help_content.lesson(key)
+        if lesson is None:
+            return
+        window = getattr(self, 'lesson_window', None)
+        if window is None or window.place in GONE_PLACES:
+            window = ek.Window(lesson['title'], emoji=lesson['emoji'], key=WINDOW_KEY + '-lesson')
+            self.lesson_board = tiles.Cards(window, on_pick=self.picked,
+                                            zoom_key=WINDOW_KEY + '-lesson',
+                                            extra_css=run_page.tile_css() + help_page.CSS)
+            window.add_page('Lesson', self.lesson_board)
+            self.lesson_window = window
+        else:
+            try:
+                window.set_title(lesson['title'])
+            except Exception:
+                pass
+        show_page(self.lesson_board, help_page.build_lesson(lesson), False)
+        self.show_beside_anvil(window)
+
+    def show_beside_anvil(self, window):
+        """Show one of Anvil's other windows (settings, a lesson) where Anvil
+        is: in the console when Anvil is there, else over the code. show()
+        starts a move and to_console() refuses while one runs, so the console
+        is asked for once the window has landed."""
+        window.show()
+        if self.window is not None and self.window.place == 'console':
+            window.when_still(lambda landed: landed.to_console())
 
     # ◀: back from a Help or Aliases page
     def note_opened(self, tab):
@@ -647,7 +748,7 @@ class Landing(object):
         tab = open_tabs.pop()
         self.opened_tabs = open_tabs
         if tab == 'Help':
-            self.help_view = None
+            self.step_help_back()
             self.draw_help()
         else:
             self.alias_view = None
@@ -855,15 +956,39 @@ class Landing(object):
         self.open_due = None
         self.showing_history = False
         self.draw(keep_scroll=False)
+        self.draw_runs()
         try:
             self.window.set_page('Run')
         except Exception:
             pass
 
     def refresh_runs(self):
-        """Reread Forge's recent runs, and redraw them if they are showing."""
-        if self.load_recent_runs() and self.showing_history:
-            self.draw()
+        """Reread Forge's recent runs and redraw the Runs tab."""
+        if self.load_recent_runs():
+            self.draw_runs()
+
+    def draw_runs(self, keep_scroll=True):
+        """The Runs tab: recent runs, newest first, the one shown outlined."""
+        board = getattr(self, 'runs_board', None)
+        if board is None:
+            return
+        current = self.model.stamp if self.model is not None else None
+        show_page(board, runs_page.build_runs(self.recent_runs, current), keep_scroll)
+
+    def open_settings(self, *ignored):
+        """⚙️ Anvil settings: a window of its own, Aliases its first page."""
+        window = getattr(self, 'settings_window', None)
+        if window is None or window.place in GONE_PLACES:
+            window = ek.Window('Anvil settings', emoji=SETTINGS_ICON,
+                               key=WINDOW_KEY + '-settings', size=SETTINGS_SIZE)
+            self.aliases_board = tiles.Cards(window, on_pick=self.picked,
+                                             zoom_key=WINDOW_KEY + '-aliases',
+                                             extra_css=(run_page.tile_css() + help_page.CSS
+                                                        + aliases_page.CSS))
+            window.add_page('Aliases', self.aliases_board)
+            self.settings_window = window
+        self.draw_aliases(keep_scroll=False)
+        self.show_beside_anvil(window)
 
     def load_recent_runs(self):
         """history.recent() into self.recent_runs. A history problem never
@@ -1017,12 +1142,43 @@ except ImportError:
 _landing = None
 
 
+# --- Quiet runs ---------------------------------------------------------------
+# The op window's Undo and Redo start Forge runs that should not take the
+# screen: the person is looking at the code. quiet_next_run marks the next
+# run (for QUIET_SECONDS); its live page and finished page fill in while
+# Anvil stays folded, and a clean finish just says note.
+
+QUIET_SECONDS = 30
+_quiet = {'until': 0.0, 'note': ''}
+
+
+def quiet_next_run(note, seconds=QUIET_SECONDS):
+    _quiet['until'] = time.time() + seconds
+    _quiet['note'] = note
+
+
+def quiet_active():
+    return time.time() < _quiet['until']
+
+
+def take_quiet():
+    """The note for a quiet run, once; None when no quiet run is due."""
+    note = _quiet['note'] if quiet_active() else None
+    _quiet['until'] = 0.0
+    return note
+
+
 def show_run(model, items=()):
-    """Show model's run, and what its bundle asked for, in Anvil. Returns True."""
+    """Show model's run, and what its bundle asked for, in Anvil. Returns True.
+    A run marked by quiet_next_run fills in without taking the screen."""
     global _landing
     if _landing is None:
         _landing = Landing()
-    _landing.show_run(model, items)
+    note = take_quiet()
+    if note is not None:
+        _landing.show_run_quietly(model, items, note)
+    else:
+        _landing.show_run(model, items)
     return True
 
 

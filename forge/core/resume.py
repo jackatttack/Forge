@@ -357,8 +357,16 @@ def resume_reference(run, environment, mode):
         return ''
 
     parsed_ops = run.get('parsed_ops') or []
-    index, problem = resume_point(parsed_ops, run.get('results') or [])
+    results = run.get('results') or []
+    index, problem = resume_point(parsed_ops, results)
     if problem:
+        return ''
+
+    # A refused REVERT changed nothing and replaying it changes nothing:
+    # the way on is another REVERT (undo a later op first), which the
+    # failure's hint names.
+    failed_op = results[index] if index < len(results) else {}
+    if str((failed_op or {}).get('op') or '').upper() == 'REVERT':
         return ''
 
     stamp = run.get('stamp') or ''

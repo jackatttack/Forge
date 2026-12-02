@@ -22,8 +22,7 @@ changed files, touched files (Toolbox file cards). Sections fold; unfolded
 holds the names whose fold state the
 user has flipped from its default:
 
-    'ops'             Operations (default: open on a failed run or a look
-                      run, folded on a clean run that changed files)
+    'ops'             Operations (default: open)
     ('file', path)    one changed file's diff (default: folded)
     ('op', number)    one operation's output (default: open on a look run,
                       one that changed nothing; else folded). Drawn by
@@ -300,6 +299,17 @@ def diff_rows(row):
 
 # --- The sections -----------------------------------------------------------
 
+
+def looks_like_bundle(text):
+    """True when text reads as a Forge bundle: its first line is an ENV:
+    header or starts with an upper-case op name."""
+    for line in text.splitlines():
+        if line.strip():
+            first = line.strip().split()[0]
+            return first.upper().startswith('ENV') or (first.isalpha() and first.isupper())
+    return False
+
+
 def section_label(page, words, aside='', fold=None, is_open=False):
     """A small capital label; with fold (a section name) a tap flips it."""
     mark = ''
@@ -332,18 +342,38 @@ def outcomes_html(model):
 RUN_EXIT = re.compile(r'\bexit (\d+)')
 
 
-def hero_html(model):
-    """The run at a glance (editorkit visuals, as in Gallery's Live tab):
-    stat tiles for ops applied, files changed, RUN checks passing and the
-    run's seconds, then one chip per op in its status colour. Without
-    visuals: the outcome bars."""
-    if visuals is None:
-        return outcomes_html(model)
-    total = len(model.rows)
-    worst = ('danger' if model.counts['danger']
-             else 'warning' if model.counts['warning'] else 'success')
-    tiles = [('ops', '%d/%d' % (model.counts['success'], total), '', TONE_COLOURS[worst]),
-             ('changed', len(changed_files(model)))]
+def add_banner(page, model):
+    """The verdict in the docs' look: a heading with its status mark, the
+    run's facts as large numbers (facts_html), then the stamp in one quiet
+    line. A clean run sits plain on the page; a run that was not clean
+    keeps a card with a status edge and the outcome bars."""
+    words, tone = model.verdict
+    colour = TONE_COLOURS[tone]
+    clean = is_clean(model)
+    mark = ('<span class="av-verdict-mark" style="color:%s">✓</span>' % colour
+            if clean else '')
+    meta = [model.stamp or 'no stamp']
+    mode = (model.mode or '').lower()
+    if mode and mode != 'dev':
+        meta.insert(0, mode.upper())
+    body = ('<div class="av-verdict-head">%s<span class="av-verdict-words"%s>%s</span></div>'
+            '%s<div class="av-verdict-meta">%s</div>'
+            % (mark, '' if clean else ' style="color:%s"' % colour,
+               escape(words.capitalize()), facts_html(model),
+               escape('  ·  '.join(meta))))
+    if clean:
+        page.parts.append('<div class="av-verdict-plain">%s</div>' % body)
+        return
+    page.parts.append('<div class="av-verdict-card" style="--c:%s">%s%s</div>'
+                      % (colour, body, outcomes_html(model)))
+
+
+def facts_html(model):
+    """The run in numbers, large enough to read at a glance: ops, files
+    changed, RUN checks passing (only when the run had any), seconds and
+    packet size. A small word under each number; no boxes."""
+    facts = [(str(len(model.rows)), 'ops', ''),
+             (str(len(changed_files(model))), 'changed', '')]
     runs = [row for row in model.rows if row.op == 'RUN']
     if runs:
         passed = 0
@@ -351,38 +381,23 @@ def hero_html(model):
             found = RUN_EXIT.search(row.message)
             if row.tone == 'success' and (found is None or found.group(1) == '0'):
                 passed += 1
-        tiles.append(('runs pass', '%d/%d' % (passed, len(runs)), '',
-                      TONE_COLOURS['success' if passed == len(runs) else 'danger']))
-    elapsed = getattr(model, 'run_elapsed', None) or getattr(model, 'total_seconds', None)
-    if elapsed:
-        tiles.append(('seconds', '%.1f' % elapsed))
-    chips = [('%d · %s' % (row.number, row.op), row.tone, TONE_COLOURS.get(row.tone))
-             for row in model.rows]
-    return visuals.stats(tiles) + visuals.steps(chips)
+        tone = 'success' if passed == len(runs) else 'danger'
+        facts.append(('%d/%d' % (passed, len(runs)), 'checks pass', TONE_COLOURS[tone]))
+    seconds = getattr(model, 'total_seconds', None)
+    if seconds is not None:
+        facts.append(('%.2f' % seconds if seconds < 10 else '%.0f' % seconds, 'seconds', ''))
+    facts.append((packet_size_text(getattr(model, 'packet_bytes', 0) or 0), 'packet', ''))
+    return '<div class="av-facts">%s</div>' % ''.join(
+        '<div class="av-fact"><b%s>%s</b><span>%s</span></div>'
+        % (' style="color:%s"' % colour if colour else '', escape(value), escape(word))
+        for value, word, colour in facts)
 
 
-def add_banner(page, model):
-    """The verdict, as a card in its status colour on every run (clean too),
-    with the run at a glance under it (hero_html). Without editorkit's
-    visuals a clean run falls back to one line."""
-    words, tone = model.verdict
-    meta = [model.summary_line(), model.stamp or 'no stamp']
-    mode = (model.mode or '').lower()
-    if mode and mode != 'dev':
-        meta.insert(0, mode.upper())
-    meta_text = '  ·  '.join(meta)
-    colour = TONE_COLOURS[tone]
-    if visuals is None and is_clean(model):
-        page.parts.append(
-            '<div class="av-verdict-line"><span class="av-verdict-mark" style="color:%s">✓</span>'
-            '<span class="av-verdict-words">%s</span><span class="av-meta">%s</span></div>'
-            % (colour, escape(words.capitalize()), escape(meta_text)))
-        return
-    mark = '✓ ' if is_clean(model) else ''
-    page.parts.append(
-        '<div class="av-verdict-card" style="--c:%s"><div class="av-verdict" style="color:%s">%s%s</div>'
-        '<div class="av-meta">%s</div>%s</div>'
-        % (colour, colour, mark, escape(words.capitalize()), escape(meta_text), hero_html(model)))
+def packet_size_text(size):
+    """Bytes as the packet line says them: 640 B, 29.7 KB."""
+    if size < 1024:
+        return '%d B' % size
+    return '%.1f KB' % (size / 1024.0)
 
 
 def add_outcomes(page, model):
@@ -395,38 +410,40 @@ def add_button_row(page, buttons, kind='secondary'):
 
 
 def add_buttons(page, model=None, history=None, reply=False):
-    """The run's buttons, loudest first. One filled button: Copy packet, or
-    Copy packet with reply when the bundle asked for something or notes are
-    written. Then Run Forge, and Copy DIFF when files changed. Last, a quiet
-    row of controls: step through Forge's run history (history=(older,
-    newer) stamps), and copy a bundle that carries a failed run on or
-    reverts this run. Controls only copy: the bundle is then run in Forge
-    as usual."""
+    """The run's buttons, loudest first, every one a real button:
+    one filled button (Copy packet, or Copy packet with reply when the
+    bundle asked for something or notes are written); the everyday actions
+    (Run Forge, Copy DIFF when files changed); moving through Forge's run
+    history (history=(older, newer) stamps); then this run's own actions:
+    copy the bundle that carries a failed run on, and Revert (tinted red).
+    Controls only copy: the bundle is then run in Forge as usual."""
     primary = ('Copy packet with reply', COPY_REPLY) if reply else ('Copy packet', COPY_PACKET)
     add_button_row(page, (primary,), kind='primary')
-    secondary = [('Copy packet', COPY_PACKET)] if reply else []
-    secondary.append(('Run Forge', RUN_FORGE))
+    everyday = [('🔨 Run Forge', RUN_FORGE)]
     if model is None or changed_files(model):
-        secondary.append(('Copy DIFF', COPY_DIFF))
-    add_button_row(page, secondary)
+        everyday.append(('⧉ Copy DIFF', COPY_DIFF))
+    if reply:
+        everyday.append(('⧉ Copy packet', COPY_PACKET))
+    add_button_row(page, everyday)
     if model is None:
         return
     older, newer = history or (None, None)
-    controls = []
+    moves = []
     if older:
-        controls.append(('◀ Older', history_item(older)))
+        moves.append(('◀ Older', history_item(older)))
     if newer:
-        controls.append(('Newer ▶', history_item(newer)))
+        moves.append(('Newer ▶', history_item(newer)))
+    if moves:
+        add_button_row(page, moves, kind='secondary nav')
+    actions = []
     command = carry_on_command(model)
     if command:
-        controls.append(('Copy %s' % command.split()[1], COPY_CARRY_ON))
+        actions.append(('↪ Copy %s' % command.split()[1], COPY_CARRY_ON, 'secondary'))
     if model.touched_files:          # files this run itself changed; a resumed run's
-        controls.append(('⟲ Revert', COPY_REVERT))   # earlier edits belong to the first run
-    if controls:
-        page.parts.append('<div class="av-controls">%s</div>' % ''.join(
-            '<span class="av-control%s"%s>%s</span>'
-            % (' danger' if item == COPY_REVERT else '', page.go(item), escape(label))
-            for label, item in controls))
+        actions.append(('⟲ Revert this run', COPY_REVERT, 'secondary danger'))
+    if actions:                      # earlier edits belong to the first run
+        page.parts.append('<div class="av-buttons">%s</div>' % ''.join(
+            button_html(page, label, item, kind) for label, item, kind in actions))
 
 
 def add_failures(page, model, unfolded=()):
@@ -486,6 +503,16 @@ def waiting_html(page, item, answer, unfolded=()):
 
     if kind == 'note':
         return '<div class="av-wait">%s</div>' % line(item['text'])
+
+    if kind == 'copy':
+        content = str(item.get('content') or '')
+        chips = ('<div class="av-choice"%s>⧉ Copy</div>'
+                 % page.go(('copy_text', content, 'Copied: %s' % item['text'])))
+        if looks_like_bundle(content):
+            chips += '<div class="av-choice"%s>▶ Run</div>' % page.go(('run_text', content))
+        return ('<div class="av-wait">%s<pre class="av-copy">%s</pre>'
+                '<div class="av-choices">%s</div></div>'
+                % (line(item['text']), escape(content), chips))
 
     if kind in ('ask', 'pick', 'scale') and item.get('skipped'):
         return ('<div class="av-wait">%s<div class="av-skipped">not asked: the run was not clean'
@@ -700,6 +727,9 @@ def plain_output_html(row):
     return prose.article(prose.code('\n'.join(shown), python=False))
 
 
+SHOWABLE_OPS = ('WRITE', 'REPLACE', 'INSERT', 'DELETE')   # ops with 🔍 Show me (op_window.py)
+
+
 def operation_html(page, row, slowest, unfolded, opened_by_default=False):
     name = ('op', row.number)
     colour = TONE_COLOURS[row.tone]
@@ -715,21 +745,28 @@ def operation_html(page, row, slowest, unfolded, opened_by_default=False):
     if (name in unfolded) != opened_by_default:
         context = renders.RenderContext(open_item, fold_item, unfolded)
         rendered = renders.detail_html(page, row, context)
-        detail = '<div class="av-detail">%s</div>' % (rendered or plain_output_html(row))
+        show = ''
+        if row.op in SHOWABLE_OPS and row.tone == 'success':
+            show = '<div class="av-show">%s</div>' % button_html(
+                page, '🔍 Show me beside the code', ('show_op', row.number))
+        detail = '<div class="av-detail">%s%s</div>' % (show, rendered or plain_output_html(row))
+    why = str((row.parsed_op.get('directives') or {}).get('WHY') or '').strip()
+    why_html = '<div class="av-why">%s</div>' % escape(why) if why else ''
     return ('<div class="av-op"%s><div class="av-op-top">'
             '<span class="av-glyph" style="color:%s">%s</span>'
             '<span class="av-counter">%s</span>'
             '<span class="av-opname" style="color:%s">%s%s</span>%s</div>'
-            '<div class="av-target">%s</div>%s</div>'
+            '<div class="av-target">%s</div>%s%s</div>'
             % (page.go(fold_item(name)), colour, escape(row.glyph), escape(row.counter),
-               colour, escape(row.op), status, bar, escape(row.short_target(70)), detail))
+               colour, escape(row.op), status, bar, escape(row.short_target(70)),
+               why_html, detail))
 
 
 def add_operations(page, model, unfolded):
     if not model.rows:
         return
     look = is_look_run(model)
-    is_open = (look or not is_clean(model)) != ('ops' in unfolded)
+    is_open = 'ops' not in unfolded
     summary = ', '.join('%d %s' % (model.counts[tone], word)
                         for tone, word in TONE_WORDS if model.counts[tone])
     section_label(page, 'OPERATIONS', summary, fold='ops', is_open=is_open)
@@ -893,6 +930,22 @@ CSS = ':root { --av-blue: %s; }\n' % FORGE_BLUE + """
 .av-verdict-card { margin: 8px 2px 2px; padding: 10px 12px 8px; border-radius: 12px;
     background: var(--wash); box-shadow: inset 3px 0 0 var(--c, transparent); }
 .av-verdict { font: 600 18px/1.3 -apple-system, sans-serif; }
+.av-verdict-plain { padding: 12px 4px 4px; }
+.av-verdict-head { display: flex; align-items: baseline; gap: 8px;
+    font: 600 20px/1.3 -apple-system, sans-serif; color: var(--text); }
+.av-verdict-meta { font: 13px/1.5 -apple-system, sans-serif; color: var(--muted);
+    padding-top: 2px; overflow-wrap: anywhere; }
+.av-facts { display: flex; flex-wrap: wrap; gap: 10px 24px; padding: 12px 0 6px; }
+.av-fact { display: flex; flex-direction: column; }
+.av-fact b { font: 600 20px/1.2 -apple-system, sans-serif; color: var(--text); }
+.av-fact span { font: 500 14px/1.4 -apple-system, sans-serif; color: var(--muted); }
+.av-show { padding: 6px 0 10px; }
+.av-copy { font: 13px/1.45 Menlo, monospace; color: var(--text); background: var(--wash);
+    border-radius: 10px; padding: 10px 12px; margin: 8px 0 6px; white-space: pre-wrap;
+    overflow-wrap: anywhere; }
+.av-why { font: 15px/1.45 -apple-system, sans-serif; color: var(--text);
+    margin: 6px 0 2px; padding: 1px 0 1px 10px;
+    box-shadow: inset 2px 0 0 var(--av-blue); }
 .av-banner { text-align: center; }
 .av-rule { border-top: 1px solid var(--rule); margin: 8px 2px; }
 .av-summary { font: 11px/1.5 Menlo, monospace; color: var(--muted); padding: 2px 4px 0; }
@@ -903,10 +956,12 @@ CSS = ':root { --av-blue: %s; }\n' % FORGE_BLUE + """
     background: var(--wash-strong); overflow: hidden; }
 .av-fill { display: block; height: 100%; border-radius: 4px; background: var(--av-blue); }
 .av-count { flex: 0 0 30px; text-align: right; font-family: Menlo, monospace; }
-.av-buttons { display: flex; padding: 8px 2px 0; }
-.av-button { flex: 1 1 0; min-width: 0; margin: 0 4px; text-align: center; padding: 10px 4px;
-    border-radius: 10px; font: 600 14px/1.2 -apple-system, sans-serif; cursor: pointer;
+.av-buttons { display: flex; padding: 10px 2px 0; }
+.av-button { flex: 1 1 0; min-width: 0; margin: 0 4px; text-align: center; padding: 12px 4px;
+    border-radius: 12px; font: 600 15px/1.2 -apple-system, sans-serif; cursor: pointer;
     color: var(--av-blue); background: var(--wash-strong); }
+.av-button.nav { color: var(--text); }
+.av-button.danger { color: #FF5A5F; background: rgba(255, 90, 95, 0.12); }
 .av-button.primary { color: #0B1220; background: var(--av-blue); padding: 13px 4px; font-size: 16px; }
 .av-controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 22px;
     padding: 10px 4px 0; font: 14px/1.4 -apple-system, sans-serif; }
