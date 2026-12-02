@@ -224,6 +224,10 @@ The Pythonista console UI is packaged inside Forge at
 
 On first install, `forge_entry.py` opens in Pythonista ready to use.
 
+The bootstrap then offers editorkit (press Enter for yes). With it, runs land
+in Anvil, Forge's run view with Help, starting bundles and a guided tour.
+Without it, Forge shows its built-in landing.
+
 ### Starting a new AI session
 
 Forge can teach the model how to use Forge.
