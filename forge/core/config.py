@@ -36,6 +36,7 @@ DEFAULT_CONFIG = {
 
     'storage': {
         'max_runs': 100,
+        'history_days': 30,
     },
 
     'features': {},
@@ -198,7 +199,7 @@ def _validate_storage(storage):
 
     unknown = set(
         storage
-    ) - {'max_runs'}
+    ) - {'max_runs', 'history_days'}
 
     if unknown:
         raise ValueError(
@@ -235,6 +236,23 @@ def _validate_storage(storage):
         )
 
     storage['max_runs'] = value
+
+    days = storage.get('history_days', 30)
+    if isinstance(days, bool):
+        raise ValueError(
+            'Forge config storage.history_days must be an integer.'
+        )
+    try:
+        days = int(days)
+    except Exception:
+        raise ValueError(
+            'Forge config storage.history_days must be an integer.'
+        )
+    if days < 0:
+        raise ValueError(
+            'Forge config storage.history_days must be 0 or more.'
+        )
+    storage['history_days'] = days
 
 
 def _validate_features(features):

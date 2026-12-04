@@ -439,10 +439,13 @@ def prune_runs(
     environment=None,
 ):
     """
-    Delete old run directories in one storage lane.
+    Bound one storage lane: full runs, then light history, then nothing.
 
     Behaviour:
-    - newest run directories are retained
+    - the newest `keep` runs are retained in full
+    - older runs within storage.history_days (default 30) are lightened:
+      recovery data and file contents go, bundle/packet/record stay
+    - anything older is deleted; returns the deleted names
     - each lane is bounded independently
     - deletion failures are non-fatal
     - explicit keep overrides configuration
@@ -477,33 +480,14 @@ def prune_runs(
     except OSError:
         return []
 
-    names.sort(
-        reverse=True
+    from .run_history import apply_tiers, history_days
+
+    outcome = apply_tiers(
+        root,
+        keep,
+        history_days(environment),
     )
-
-    stale = names[
-        int(keep):
-    ]
-
-    removed = []
-
-    for name in stale:
-        path = os.path.join(
-            root,
-            name,
-        )
-
-        try:
-            shutil.rmtree(
-                path
-            )
-            removed.append(
-                name
-            )
-        except OSError:
-            pass
-
-    return removed
+    return outcome['removed']
 
 def write_run(run, environment=None):
     environment = (
@@ -692,8 +676,12 @@ def write_run(run, environment=None):
         + '\n',
     )
 
+    # run.json keeps references and each op's records, not repeated file
+    # contents; manifest.json is the recovery record (see run_history).
+    from .run_history import append_ledger, slim_stored_run
+
     safe = _json_safe(
-        run
+        slim_stored_run(run)
     )
 
     _write(
@@ -707,6 +695,11 @@ def write_run(run, environment=None):
             sort_keys=True,
         )
         + '\n',
+    )
+
+    append_ledger(
+        runs_root(project_root, mode=mode, environment=environment),
+        run,
     )
 
     # Critical Forge behaviour:

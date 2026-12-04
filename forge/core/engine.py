@@ -129,6 +129,7 @@ def _finish_result(
             time.monotonic() - started_at,
             6,
         )
+        result['elapsed_ms'] = round(elapsed_seconds * 1000, 1)
 
     emit_event(
         on_event,

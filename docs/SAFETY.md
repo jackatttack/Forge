@@ -58,6 +58,14 @@ source.
 
 Forge stores mutation information for retained runs.
 
+Run history has three tiers. The newest `storage.max_runs` runs (default
+100) keep full recovery data. Older runs up to `storage.history_days` old
+(default 30; 0 turns this tier off) are kept light: bundle, packet and a run
+record without file contents or recovery data, so REVERT refuses them.
+Anything older is deleted. Each stored run also adds one line to
+`artifacts/runs_ledger.jsonl` (op outcomes and timings, failure kinds,
+recovery used, sizes). The ledger is never pruned and never leaves the device.
+
 REVERT checks all target states and recovery snapshots before changing files.
 It refuses newer contents, unexpected existence or file types, symlinks, and
 records missing explicit existence metadata. Successful recovery changes are

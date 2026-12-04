@@ -4,16 +4,17 @@ Role: gather · Part of: anvil/runs · Pure
 
 Pure apart from Forge's model, so tests/smoke_history.py checks it headless
 with a made-up runs folder. Forge keeps each run in
-forge_home/artifacts/runs/<stamp>/ (run.json, packet.txt, bundle.txt; the
-newest 100). Anvil adds no copy of its own.
+forge_home/artifacts/runs/<stamp>/ (run.json, packet.txt, bundle.txt): the
+newest 100 in full, then 30 days of light runs whose recovery data is gone
+(light.json marks them). Anvil adds no copy of its own.
 
     stamps()              every stored stamp, oldest first
     neighbours(stamp)     (older, newer) stamps either side of one run
     recent()              summaries for the Runs page, newest first
     load_model(stamp)     (LandingModel, items) for a stored run
 
-Summaries come from packet.txt (small), never run.json (which keeps whole
-files and can be a megabyte). Every function takes folder= for tests.
+Summaries come from packet.txt (small), never run.json (which keeps each
+op's file text and can still be large). Every function takes folder= for tests.
 """
 import datetime
 import json
