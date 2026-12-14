@@ -23,10 +23,10 @@ No API keys. No background agent. You decide what runs.
 
 Create a new script in Pythonista, paste this in and press Run.
 
-    import urllib.request, editor, clipboard, os
+    import urllib.request, editor, objc_util, os
     p = os.path.expanduser('~/Documents/mini_forge.py')
     urllib.request.urlretrieve('https://raw.githubusercontent.com/jackatttack/Forge/main/mini_forge.py', p)
-    clipboard.set('BOOT')
+    objc_util.ObjCClass('UIPasteboard').generalPasteboard().setString_('BOOT')
     editor.open_file(p)
 
 Mini Forge opens automatically, with `BOOT` already on your clipboard.
