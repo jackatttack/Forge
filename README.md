@@ -19,14 +19,29 @@ No API keys. No background agent. You decide what runs.
 
 ### On iPhone or iPad
 
-1. Save `mini_forge.py` in Pythonista.
-2. Copy the word `BOOT` to your clipboard.
-3. Run the script.
-4. Paste the returned packet into your AI chat.
+**Five lines to install. Two taps to start.**
 
-Tell it what you want to build.
+Create a new script in Pythonista, paste this in and press Run.
 
-On Pythonista, Mini Forge uses your Documents folder as its workspace.
+    import urllib.request, editor, clipboard, os
+    p = os.path.expanduser('~/Documents/mini_forge.py')
+    urllib.request.urlretrieve('https://raw.githubusercontent.com/jackatttack/Forge/main/mini_forge.py', p)
+    clipboard.set('BOOT')
+    editor.open_file(p)
+
+Mini Forge opens automatically, with `BOOT` already on your clipboard.
+
+1. Press Run again.
+2. Review the result and paste it into your AI chat.
+3. Tell it what you want to build.
+
+That's it.
+
+The installer downloads the current version from GitHub and replaces
+any existing `mini_forge.py` in your Pythonista Documents folder.
+You can run it again to update.
+
+Mini Forge uses your Documents folder as its workspace.
 Check the returned workspace map before sharing it.
 
 That's the entire setup. Mini Forge carries its own operating manual
