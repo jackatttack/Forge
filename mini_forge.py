@@ -707,7 +707,14 @@ def _run_bundle(bundle_text, root):
                     evict_project_modules(root)
                     os.chdir(p.parent)
                     with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
-                        runpy.run_path(str(p), run_name="__main__")
+                        # Same-size edits can reuse stale timestamp-based bytecode.
+                        with tempfile.TemporaryDirectory() as cache:
+                            previous_cache = sys.pycache_prefix
+                            try:
+                                sys.pycache_prefix = cache
+                                runpy.run_path(str(p), run_name="__main__")
+                            finally:
+                                sys.pycache_prefix = previous_cache
                 except KeyboardInterrupt:
                     raise _RunError("Interrupted by user", buf.getvalue())
                 except SystemExit as se:
