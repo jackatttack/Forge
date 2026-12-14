@@ -102,8 +102,8 @@ HINTS = {
     },
     '_max_hints': 1,
     'failed_compile': {
-        'message': 'The deletion would break the Python file, so nothing was written.',
-        'why': 'Forge compiles the result before writing. Deleting these lines would leave invalid Python behind.',
+        'message': 'The deletion would break the file, so nothing was written.',
+        'why': 'Forge checks the result before writing: Python must compile, and a file type with a language adapter must parse. Deleting these lines would leave it broken.',
         'next': [
             'READ the surrounding code; the range may cut a construct in half.',
             'Widen or narrow LINES / the OLD block to remove a complete construct.',
@@ -316,8 +316,8 @@ def _execute_lines_delete(ctx, target, parsed_op, result):
     except CompileBlocked as e:
         result['status'] = 'FAILED_COMPILE'
         result['message'] = (
-            'Delete refused: result would not compile. Line %s: %s. '
-            'File untouched.' % (e.lineno, e.msg)
+            'Delete refused: result would not %s. Line %s: %s. '
+            'File untouched.' % (e.verb, e.lineno, e.msg)
         )
         return
     except OSError as e:
@@ -403,8 +403,8 @@ def _execute_block_delete(ctx, target, parsed_op, result):
     except CompileBlocked as e:
         result['status'] = 'FAILED_COMPILE'
         result['message'] = (
-            'Delete refused: result would not compile. Line %s: %s. '
-            'File untouched.' % (e.lineno, e.msg)
+            'Delete refused: result would not %s. Line %s: %s. '
+            'File untouched.' % (e.verb, e.lineno, e.msg)
         )
         return
     except OSError as e:
@@ -526,8 +526,8 @@ def _execute_target_delete(ctx, target, result):
     except CompileBlocked as e:
         result['status'] = 'FAILED_COMPILE'
         result['message'] = (
-            'Delete refused: result would not compile. Line %s: %s. '
-            'File untouched.' % (e.lineno, e.msg)
+            'Delete refused: result would not %s. Line %s: %s. '
+            'File untouched.' % (e.verb, e.lineno, e.msg)
         )
         return
     except OSError as e:

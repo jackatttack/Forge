@@ -168,20 +168,26 @@ def apply_tiers(root, keep, days, now=None):
     next stored run.
     """
     outcome = {'lightened': [], 'removed': []}
+    records = []
+    current_time = time.time() if now is None else now
+
     try:
-        names = sorted(
-            (name for name in os.listdir(root)
-             if os.path.isdir(os.path.join(root, name))
-             and stamp_age_days(name, now) is not None),
-            reverse=True,
-        )
+        with os.scandir(root) as entries:
+            for entry in entries:
+                if not entry.is_dir(follow_symlinks=False):
+                    continue
+                age = stamp_age_days(entry.name, current_time)
+                if age is not None:
+                    records.append((entry.name, age))
     except OSError:
         return outcome
 
-    for name in names[int(keep):]:
+    records.sort(reverse=True)
+
+    for name, age in records[int(keep):]:
         path = os.path.join(root, name)
         try:
-            if stamp_age_days(name, now) <= days:
+            if age <= days:
                 if not is_light(path):
                     lighten_run(path)
                     outcome['lightened'].append(name)
@@ -190,6 +196,7 @@ def apply_tiers(root, keep, days, now=None):
                 outcome['removed'].append(name)
         except OSError:
             pass
+
     return outcome
 
 

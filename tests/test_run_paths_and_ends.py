@@ -80,6 +80,53 @@ class RunPaths(ForgeCase):
             'END_BODY',
         ))
 
+    def test_explicit_paths_win_in_declared_order(self):
+        import os
+        import sys
+
+        for folder in ('pkg', 'scratch/pkg', 'other/pkg'):
+            os.makedirs(
+                os.path.join(self.project_root, folder),
+                exist_ok=True,
+            )
+
+        self.put('pkg/__init__.py', 'VALUE = 1\n')
+        self.put('scratch/pkg/__init__.py', 'VALUE = 2\n')
+        self.put('other/pkg/__init__.py', 'VALUE = 3\n')
+        original_path = list(sys.path)
+
+        try:
+            # An existing entry must still move to its requested position.
+            sys.path.append(os.path.join(self.project_root, 'proj'))
+            run = self.run_bundle(bundle(
+                'RUN scratch/use_it.py',
+                'PATHS: proj,other',
+            ))
+            self.assertEqual(status_of(run), 'APPLIED')
+            self.assertIn('value 42', preview_of(run))
+        finally:
+            sys.path[:] = original_path
+
+    def test_preexisting_workspace_module_is_restored(self):
+        import os
+        import sys
+        import types
+
+        original = types.ModuleType('pkg')
+        original.__file__ = os.path.join(
+            self.project_root, 'proj', 'pkg', '__init__.py'
+        )
+        original.__dict__['VALUE'] = -1
+        sys.modules['pkg'] = original
+
+        run = self.run_bundle(bundle(
+            'RUN scratch/use_it.py',
+            'PATHS: proj',
+        ))
+        self.assertEqual(status_of(run), 'APPLIED')
+        self.assertIn('value 42', preview_of(run))
+        self.assertIs(sys.modules.get('pkg'), original)
+
     def test_paths_makes_a_project_package_importable(self):
         run = self.run_bundle(bundle('RUN scratch/use_it.py', 'PATHS: proj'))
         self.assertEqual(status_of(run), 'APPLIED')

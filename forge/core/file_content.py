@@ -158,10 +158,13 @@ def atomic_install(path, content, before_replace=None):
             if not stat.S_ISREG(information.st_mode):
                 raise OSError('Destination is not an ordinary file: ' + path)
             os.chmod(staged, stat.S_IMODE(information.st_mode))
-        if before_replace is not None:
-            before_replace()
         from forge.core import host_hooks
         host_hooks.before_write(path)
+
+        # A host callback may yield to an editor or another writer.
+        # Recheck the destination after that work, immediately before commit.
+        if before_replace is not None:
+            before_replace()
         os.replace(staged, path)
         host_hooks.after_write(path)
     finally:

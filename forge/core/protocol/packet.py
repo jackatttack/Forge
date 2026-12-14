@@ -80,22 +80,6 @@ def _packet_line_count(text):
     return len((text or '').splitlines())
 
 
-def _packet_changed_ranges(before, after):
-    before_lines = (before or '').splitlines()
-    after_lines = (after or '').splitlines()
-    max_len = max(len(before_lines), len(after_lines))
-    nums = []
-
-    for i in range(max_len):
-        b = before_lines[i] if i < len(before_lines) else None
-        a = after_lines[i] if i < len(after_lines) else None
-        if b != a:
-            nums.append(i + 1)
-
-    if not nums:
-        return 'none'
-
-    return _number_ranges(nums)
 
 
 def _packet_collect_touched(run):
@@ -246,7 +230,7 @@ def _brief_message(first_line, target):
 # ----- Header -------------------------------------------------------------
 
 def _outcome_line(results):
-    """Counts and the first failure, for a run where something did not apply."""
+    """Count outcomes and identify the first actual failure or skip."""
     statuses = [_status(result) for result in results]
     if not statuses or all(status == APPLIED for status in statuses):
         return ''
@@ -254,13 +238,23 @@ def _outcome_line(results):
     applied = statuses.count(APPLIED)
     skipped = len([s for s in statuses if s.startswith('SKIPPED')])
     failed = len(statuses) - applied - skipped
-    first = next(
-        number for number, status in enumerate(statuses, 1)
-        if status != APPLIED
-    )
+
+    if failed:
+        first = next(
+            i for i, s in enumerate(statuses, 1)
+            if s != APPLIED and not s.startswith('SKIPPED')
+        )
+        label = 'first failure'
+    else:
+        first = next(
+            i for i, s in enumerate(statuses, 1)
+            if s != APPLIED
+        )
+        label = 'first skip'
+
     return (
-        'Outcome: %d applied · %d failed · %d skipped · first failure at '
-        'op %d of %d' % (applied, failed, skipped, first, len(statuses))
+        'Outcome: %d applied · %d failed · %d skipped · %s at op %d of %d'
+        % (applied, failed, skipped, label, first, len(statuses))
     )
 
 
@@ -412,34 +406,32 @@ def _guidance_lines(parts):
     return lines
 
 
-def _blocker_number(results):
-    """The op whose failure caused the skips: the last failed op before the
-    first skipped one. 0 when nothing was skipped."""
-    statuses = [_status(result) for result in results]
-    if SKIPPED_AFTER_FAILURE not in statuses:
-        return 0
-    first_skip = statuses.index(SKIPPED_AFTER_FAILURE) + 1
-    for number in range(first_skip - 1, 0, -1):
-        if statuses[number - 1] not in (APPLIED, SKIPPED_AFTER_FAILURE):
-            return number
-    return 0
+def _skip_groups(results):
+    """Group by recorded cause. Zero means the cause is unknown."""
+    groups = {}
+    for number, result in enumerate(results, 1):
+        if _status(result) != SKIPPED_AFTER_FAILURE:
+            continue
+
+        cause = result.get('blocked_by')
+        if (
+            type(cause) is not int
+            or not 0 < cause < number
+            or _status(results[cause - 1]) in (APPLIED, SKIPPED_AFTER_FAILURE)
+        ):
+            cause = 0
+
+        groups.setdefault(cause, []).append(number)
+
+    return {
+        cause: ('op ' if len(nums) == 1 else 'ops ') + _number_ranges(nums)
+        for cause, nums in groups.items()
+    }
 
 
 def _failure_lines(results):
-    """Each failed operation once: what went wrong, how to fix it, and
-    which later operations were skipped because of it."""
-    skipped = [
-        number for number, result in enumerate(results, 1)
-        if _status(result) == SKIPPED_AFTER_FAILURE
-    ]
-    blocker = _blocker_number(results)
-    skipped_text = ''
-    if skipped:
-        skipped_text = '%s %s' % (
-            'op' if len(skipped) == 1 else 'ops',
-            _number_ranges(skipped),
-        )
-
+    """Explain each failure once, with its own skipped operations."""
+    groups = _skip_groups(results)
     lines = []
     for number, result in enumerate(results, 1):
         status = _status(result)
@@ -467,14 +459,16 @@ def _failure_lines(results):
         if _output_text(result):
             lines.append('Its output is under OUTPUT, op %d.' % number)
 
-        if number == blocker and skipped_text:
+        skipped_text = groups.get(number)
+        if skipped_text:
             gate = str(result.get('gate') or '')
             lines.append(
                 'Skipped because of it%s: %s.'
                 % (' (%s gate)' % gate if gate else '', skipped_text)
             )
 
-    if skipped_text and not blocker:
+    skipped_text = groups.get(0)
+    if skipped_text:
         lines.append('Skipped after an earlier failure: %s.' % skipped_text)
 
     return lines

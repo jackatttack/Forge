@@ -115,6 +115,14 @@ def standard_environment(
         path=config_path,
     )
 
+    # Language adapters follow this run's forge.json (core/languages.py);
+    # nothing is imported until a file of their type is touched.
+    from forge.core import languages
+
+    languages.configure(
+        resolved['languages']
+    )
+
     return make_environment(
         project_root=root,
         forge_home=home,

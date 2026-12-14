@@ -165,12 +165,17 @@ def read_text_exact(path):
         return handle.read().decode('utf-8')
 
 class CompileBlocked(Exception):
-    """Raised when a .py write is refused because the new text does not compile."""
+    """Raised when a write is refused because the new text would not compile
+    (Python) or parse (a file type a language adapter checks).
+
+    verb is 'compile' or 'parse', for messages: "result would not <verb>".
+    """
 
     def __init__(self, path, lineno, msg):
         self.path = path
         self.lineno = lineno
         self.msg = msg
+        self.verb = 'compile' if str(path).endswith('.py') else 'parse'
         super().__init__('%s line %s: %s' % (path, lineno, msg))
 
 
@@ -186,6 +191,11 @@ def checked_write(path, text):
             compile(text or '', str(path), 'exec')
         except SyntaxError as e:
             raise CompileBlocked(str(path), e.lineno, e.msg)
+    from forge.core import languages
+
+    blocked = languages.check(path, text or '')
+    if blocked:
+        raise CompileBlocked(str(path), blocked[0], blocked[1])
     write_text(path, text)
 
 
@@ -330,6 +340,16 @@ def commit_edit(source, text, compile_python=True):
             compile(text, str(path), 'exec')
         except SyntaxError as e:
             raise CompileBlocked(str(path), e.lineno, e.msg)
+
+    if compile_python:
+        # Other file types are checked by their language adapter when one
+        # is configured (core/languages.py). A file that did not parse
+        # before the edit is left to the edit: only new breakage is refused.
+        from forge.core import languages
+
+        blocked = languages.check(path, text, before=source.get('text'))
+        if blocked:
+            raise CompileBlocked(str(path), blocked[0], blocked[1])
 
     def still_as_loaded():
         if source['existed']:

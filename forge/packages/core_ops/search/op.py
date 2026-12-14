@@ -44,8 +44,10 @@ _SKIP_PATH_SUFFIXES = (
     ('artifacts', 'runs_ephemeral'),
 )
 
-# Default extensions when EXT is not given. Source + common docs.
-_DEFAULT_EXTS = ('.py', '.txt', '.md')
+# Default extensions when EXT is not given: Python, web source (JS, HTML,
+# CSS) and common docs. .mjs (often vendored bundles) and .json (often big
+# data files) stay opt-in through EXT, 2026-12-07.
+_DEFAULT_EXTS = ('.py', '.txt', '.md', '.js', '.html', '.css')
 
 # EXT: all searches every extension. Without this, a search that finds
 # nothing cannot be distinguished from a search that never looked, which

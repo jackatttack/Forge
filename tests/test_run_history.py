@@ -200,6 +200,112 @@ class Tiers(unittest.TestCase):
         self.assertEqual(outcome['removed'], ['20261202_090000'])
 
 
+
+    def test_retention_scan_failure_is_nonfatal(self):
+        from unittest.mock import patch
+
+        with patch.object(
+            run_history.os, 'scandir',
+            side_effect=PermissionError('blocked')
+        ):
+            outcome = run_history.apply_tiers(
+                self.root, keep=1, days=30, now=self.now
+            )
+
+        self.assertEqual(
+            outcome, {'lightened': [], 'removed': []}
+        )
+
+    def test_retention_parses_each_stamp_once(self):
+        from unittest.mock import patch
+
+        names = [
+            '20261203_110000',
+            '20261203_100000',
+            '20261202_090000',
+        ]
+
+        for name in names:
+            self.make(name)
+
+        original = run_history.stamp_age_days
+
+        with patch.object(
+            run_history, 'stamp_age_days', wraps=original
+        ) as age:
+            run_history.apply_tiers(
+                self.root, keep=1, days=30, now=self.now
+            )
+
+        self.assertEqual(age.call_count, len(names))
+
+    def test_retention_exact_age_boundary(self):
+        name = '20261202_120000'
+        folder = self.make(name)
+        started = time.mktime(
+            time.strptime(name, run_history.STAMP_FORMAT)
+        )
+
+        outcome = run_history.apply_tiers(
+            self.root, keep=0, days=1, now=started + 86400
+        )
+
+        self.assertEqual(outcome['lightened'], [name])
+        self.assertTrue(run_history.is_light(folder))
+
+        outcome = run_history.apply_tiers(
+            self.root, keep=0, days=1, now=started + 86401
+        )
+
+        self.assertEqual(outcome['removed'], [name])
+        self.assertFalse(os.path.exists(folder))
+
+    def test_retention_ignores_linked_directories(self):
+        from unittest.mock import MagicMock, patch
+
+        entry = MagicMock()
+        entry.name = '20200101_120000'
+        entry.is_dir.return_value = False
+
+        scan = MagicMock()
+        scan.__enter__.return_value = iter([entry])
+
+        with patch.object(
+            run_history.os, 'scandir', return_value=scan
+        ), patch.object(
+            run_history.shutil, 'rmtree'
+        ) as remove, patch.object(
+            run_history, 'lighten_run'
+        ) as lighten:
+            outcome = run_history.apply_tiers(
+                self.root, keep=0, days=0, now=self.now
+            )
+
+        entry.is_dir.assert_called_once_with(
+            follow_symlinks=False
+        )
+        remove.assert_not_called()
+        lighten.assert_not_called()
+        self.assertEqual(
+            outcome, {'lightened': [], 'removed': []}
+        )
+
+    def test_retention_ignores_regular_files(self):
+        path = os.path.join(self.root, '20200101_120000')
+
+        with open(path, 'w') as handle:
+            handle.write('leave this alone')
+
+        outcome = run_history.apply_tiers(
+            self.root, keep=0, days=0, now=self.now
+        )
+
+        self.assertEqual(
+            outcome, {'lightened': [], 'removed': []}
+        )
+        self.assertTrue(os.path.isfile(path))
+
+
 class Ledger(StoredRunCase):
     def test_each_stored_run_adds_one_line(self):
         self.put('a.txt', 'one\n')

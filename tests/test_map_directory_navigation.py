@@ -92,7 +92,7 @@ class DirectoryMapTests(ForgeCase):
     def test_directory_mapping_does_not_read_or_rank_source(self):
         self.put('main.py', 'raise RuntimeError("never execute")')
         with mock.patch.object(
-            map_op, '_rank_entrypoints', side_effect=AssertionError('ranking'),
+            map_op, '_rank_entrypoints', create=True, side_effect=AssertionError('ranking'),
         ), mock.patch.object(
             map_op, 'read_text', side_effect=AssertionError('source read'),
         ):

@@ -225,9 +225,11 @@ def _install(project_root, entry):
                 os.fsync(handle.fileno())
             if exists:
                 os.chmod(staged, stat.S_IMODE(identity[2]))
-            _recheck(project_root, entry)
             from forge.core import host_hooks
             host_hooks.before_write(path)
+
+            # Recovery must also preserve changes made during host callbacks.
+            _recheck(project_root, entry)
             os.replace(staged, path)
             host_hooks.after_write(path)
         finally:

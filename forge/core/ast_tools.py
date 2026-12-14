@@ -209,6 +209,16 @@ def list_targets(project_root, file_ref, docs_mode='yes'):
     if err:
         return None, err
 
+    if not str(file_abs).lower().endswith('.py'):
+        from forge.core import languages
+
+        if languages.outlines(file_abs):
+            try:
+                rel = os.path.relpath(file_abs, project_root)
+            except Exception:
+                rel = file_ref
+            return languages.target_rows(file_abs, rel, src)
+
     try:
         tree = ast.parse(src)
     except SyntaxError as e:
@@ -269,6 +279,18 @@ def resolve_ast_target(project_root, target_ref, default_file=None):
             'ok': False,
             'error': err,
         }
+
+    if not str(file_abs).lower().endswith('.py'):
+        from forge.core import languages
+
+        if languages.outlines(file_abs):
+            return languages.resolve_target(
+                file_abs,
+                file_ref,
+                src,
+                parsed.get('class_name'),
+                parsed.get('target_name'),
+            )
 
     try:
         tree = ast.parse(src)

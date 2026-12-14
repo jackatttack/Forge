@@ -206,7 +206,9 @@ def execute_ops(
         run['pin_snapshot'] = dict(pin_snapshot)
 
     results = []
-    stop_mutating = False
+    # Zero means later effects are allowed. Otherwise retain the
+    # operation number responsible for the current stop.
+    blocked_by = 0
     stop_reason = ''
     total_ops = len(parsed_ops)
 
@@ -297,11 +299,12 @@ def execute_ops(
             continue
 
         if (
-            stop_mutating
+            blocked_by
             and parsed_is_mutating(parsed_op)
             and not parsed_can_continue_after_failure(parsed_op)
         ):
             result['status'] = 'SKIPPED_AFTER_FAILURE'
+            result['blocked_by'] = blocked_by
             result['message'] = 'Skipped mutating op after earlier failure: ' + stop_reason
             _finish_result(
                 run,
@@ -352,7 +355,7 @@ def execute_ops(
                     started_at=started_at,
                 )
                 if failure_blocks(parsed_op):
-                    stop_mutating = True
+                    blocked_by = index
                     stop_reason = '%s on %s' % (op_name, target or '?')
                 ctx['last'] = result
                 continue
@@ -372,7 +375,7 @@ def execute_ops(
                 started_at=started_at,
             )
             if failure_blocks(parsed_op):
-                stop_mutating = True
+                blocked_by = index
                 stop_reason = '%s on %s' % (op_name, target or '?')
             ctx['last'] = result
             continue
@@ -392,7 +395,7 @@ def execute_ops(
                 started_at=started_at,
             )
             if failure_blocks(parsed_op):
-                stop_mutating = True
+                blocked_by = index
                 stop_reason = '%s on %s' % (op_name, target or '?')
             ctx['last'] = result
             continue
@@ -442,7 +445,7 @@ def execute_ops(
         )
 
         if result_failed(result) and failure_blocks(parsed_op):
-            stop_mutating = True
+            blocked_by = index
             stop_reason = '%s on %s' % (op_name, target or '?')
             # Record when the bundle asked for this stop, so the packet
             # can tell a gate from a broken edit.

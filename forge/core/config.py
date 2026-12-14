@@ -53,6 +53,11 @@ DEFAULT_CONFIG = {
     # carries this value; a host adapter decides what to do with it
     # (forge/adapters/pythonista/presenter.py).
     'presenter': '',
+
+    # Optional language adapters, as dotted module names (core/languages.py).
+    # Each teaches Forge one more file type: a syntax gate before writes and
+    # path::name targets. Empty means Python only, as always.
+    'languages': [],
 }
 
 
@@ -399,6 +404,31 @@ def _validate_presenter(presenter):
         )
 
 
+def _validate_languages(languages):
+    """
+    Validate the optional language adapters: a list of dotted module names.
+
+    Core imports them only when a file of their type is touched
+    (core/languages.py); a typo fails here, at configuration time.
+    """
+    if not isinstance(languages, list):
+        raise ValueError(
+            'Forge config "languages" must be a list of dotted module names.'
+        )
+
+    for name in languages:
+        if (
+            not isinstance(name, str)
+            or not name.strip()
+            or not all(part.isidentifier() for part in name.strip().split('.'))
+        ):
+            raise ValueError(
+                'Forge config "languages" entries must be dotted module names, '
+                'for example "forge_local.languages.javascript"; got %r.'
+                % (name,)
+            )
+
+
 def normalise_config(config=None):
     """Merge supplied config over defaults and validate version 1."""
     incoming = dict(
@@ -413,6 +443,7 @@ def normalise_config(config=None):
         'features',
         'roots',
         'presenter',
+        'languages',
     }
 
     unknown = set(
@@ -463,6 +494,10 @@ def normalise_config(config=None):
 
     _validate_presenter(
         merged['presenter']
+    )
+
+    _validate_languages(
+        merged['languages']
     )
 
     return merged
@@ -626,4 +661,9 @@ def resolve_config(
         'presenter': config[
             'presenter'
         ].strip(),
+
+        # Dotted module names of language adapters (core/languages.py).
+        'languages': list(
+            config['languages']
+        ),
     }

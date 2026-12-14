@@ -32,7 +32,7 @@ The arrival (verdict pop, growing bars) plays once: ARRIVAL_SECONDS after a
 run lands the page is redrawn without it, because a resize builds a fresh
 web view that would otherwise play it again.
 
-Rules (library/guides/editorkit-windows.md): card kit only, the clipboard
+Rules (library/guides/editorkit.md): card kit only, the clipboard
 through editorkit.clip, never ui.delay (timed work runs on the window's
 clock), state kept on this object.
 """

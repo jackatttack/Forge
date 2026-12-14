@@ -1,430 +1,268 @@
 # Forge
 
-**Your code is somewhere the AI can't reach. Forge fixes that with the clipboard.**
+**Local development through conversation.**
 
-You're coding with ChatGPT or Claude. The chat can't see your files — it's on an
-iPhone, a locked-down work machine, or an air-gapped box.
+Your code is somewhere the AI can't reach. Forge fixes that with the clipboard.
 
-So you copy and paste. Describe the file, paste the code, get a suggestion back,
-find the file, paste it in, run it, copy the error, paste that back. Repeat.
+Build software with ChatGPT, Claude or another AI chat. Inspect your
+files, make targeted edits, run Python and bring real results back
+into the conversation.
 
-Forge replaces that with two blobs of text.
+No API keys. No background agent. You decide what runs.
 
-## One round trip
+## Start with Mini Forge
 
-The assistant sends you a **bundle** — ordinary text on your clipboard:
+**One Python file. No dependencies to install.**
 
-```
-READ billing.py
+[Download Mini Forge](https://raw.githubusercontent.com/jackatttack/Forge/main/mini_forge.py)
+· [Read the source](mini_forge.py)
 
-REPLACE billing.py::calculate_total
-BEGIN_BODY
-def calculate_total(items):
-    return sum(item.price for item in items)
-END_BODY
+### On iPhone or iPad
 
-RUN tests/test_billing.py
-```
+1. Save `mini_forge.py` in Pythonista.
+2. Copy the word `BOOT` to your clipboard.
+3. Run the script.
+4. Paste the returned packet into your AI chat.
 
-You read it. If you're happy, you run Forge.
+Tell it what you want to build.
 
-Forge hands back a **packet** (abridged here):
+On Pythonista, Mini Forge uses your Documents folder as its workspace.
+Check the returned workspace map before sharing it.
 
-```
-=== FORGE RUN ===
-Run: 20260905_192043
-Mode: dev
-Status: FAILED
-Outcome: 2 applied · 1 failed · 0 skipped · first failure at op 3 of 3
+That's the entire setup. Mini Forge carries its own operating manual
+and teaches the model how to work with it.
 
-=== OPS ===
-1. APPLIED | READ | billing.py :: Lines 1-10
-2. APPLIED | REPLACE | billing.py::calculate_total :: Replaced lines 6-10
-3. FAILED_RUNTIME | RUN | tests/test_billing.py
+### On desktop
 
-=== FAILURE ===
-Op 3 · RUN tests/test_billing.py · FAILED_RUNTIME
-Script exited with code 1
-Its output is under OUTPUT, op 3.
+Save the script in the folder you want to work in.
 
-=== CHANGED ===
-- billing.py — modified · 10 -> 7 lines
+    echo BOOT | python mini_forge.py
 
-=== OUTPUT ===
---- op 3 · RUN tests/test_billing.py ---
-...
-AttributeError: 'Item' object has no attribute 'price'
+Paste the result into your AI chat. Save subsequent bundles as
+`bundle.txt` and run them with:
 
-=== FORGE SUMMARY ===
-Status: FAILED
-Ops: 2 applied · 0 skipped · 1 failed
-Changed: 1 file
-Packet: 2.3 KB
-Errors: 1
-```
+    python mini_forge.py < bundle.txt
 
-The run status is `FAILED` because the test failed; the edit itself applied
-successfully, and the CHANGED section confirms that `billing.py` changed.
+Review bundles before running them and check packets before sharing
+them. A BOOT packet includes information about your workspace.
 
-You paste that back into the chat.
+## How it works
 
-The assistant now knows the edit landed and has the real test failure to reason
-from — because Forge read your actual file and ran your actual test. It isn't
-guessing from your description. It isn't claiming the change worked.
+Forge uses two pieces of ordinary text.
 
-That's Forge. A bundle goes one way, a packet comes back, and the packet is
-ground truth.
+**A bundle** contains the instructions your AI proposes.
 
-## Why this matters
+**A packet** reports what actually happened when you ran them.
 
-The failure mode of long copy-paste sessions is drift. The conversation builds
-a picture of your project that slowly stops matching the project. The model
-says "I've updated the function" when nothing was updated. It patches a file
-whose contents it last saw twenty messages ago.
+For example, ask your assistant to create a small Python program and
+check that it works. It might return this bundle:
 
-Forge removes the guessing. Claims about what Forge read, changed, or ran are
-checked against the real project and reported in the packet.
+    WRITE hello.py
+    IF_VERSION: missing
+    BEGIN_BODY
+    def greet(name):
+        return f"Hello, {name}!"
 
-A failed packet is as useful as a successful one — the next turn starts from a
-real traceback instead of a hypothesis.
+    assert greet("Forge") == "Hello, Forge!"
+    print(greet("Forge"))
+    END_BODY
 
-## You stay in the loop
+    RUN hello.py
 
-Forge is not an agent. Nothing runs on your machine because a model suggested
-it.
+Review the instructions, copy them and run Mini Forge.
 
-The bundle arrives as plain text and sits there until you act. You read it.
-You can edit it before running it — swap the loop for a vector operation,
-simplify the approach, drop the ops you don't want. That is exactly the moment
-where copy-paste teaches you something, and Forge keeps it.
+Mini Forge returns this packet:
 
-What Forge takes away is the tedious part: hunting for the file, matching
-indentation, pasting into the wrong place, re-typing the error message.
+    === MINI FORGE ===
+    Status: APPLIED
 
-If anything, you see more of the change than before. `DIFF` shows you what
-actually landed, and the packet reports every mutation. A paste-and-pray loop
-gives you less visibility, not more.
+    === OPS ===
+    1. APPLIED | WRITE | hello.py :: v:d3b1b2c2
+    2. APPLIED | RUN | hello.py
 
-## What a session looks like
+    === OUTPUT ===
+    --- 2. RUN hello.py ---
+    Hello, Forge!
 
-One round trip is the unit. A working session is several of them, and it goes
-best inspect-first:
+Paste the packet back into the conversation.
 
-```
-MAP path/to/area
+Your assistant can now inspect the real result, improve the program,
+address an error or move on to the next feature.
 
-SEARCH path/to/area FOR "thing_to_find"
+**The packet is ground truth.**
 
-READ path/to/file.py
+Every exchange brings the conversation back into contact with the
+actual project.
 
-REPLACE path/to/file.py::target
-BEGIN_BODY
-...
-END_BODY
+## Built on an iPhone
 
-RUN relevant_test.py
+Forge started with a simple frustration. I wanted to build software
+on my phone with an AI assistant, and I was spending far too much
+time copying individual pieces of code between apps.
 
-DIFF current
-```
+So I built Forge.
 
-The pattern matters more than the exact operations:
+Later, I used Mini Forge to inspect Forge itself, benchmark its
+performance and remove over 1,300 lines from the runtime. The revised
+checkout passed all 672 tests.
 
-```
-inspect
-    ->
-make a small targeted change
-    ->
-run or verify it
-    ->
-read the packet
-    ->
-decide what happens next
-```
+That entire investigation ran locally on an iPhone.
 
-The early ops don't mutate your project — `MAP`, `SEARCH`, and `READ` are
-read-only. Letting the assistant look before it edits is what keeps the rest of
-the session grounded.
+## Choose your Forge
 
-## When you'd reach for it
+Both versions use the same basic development loop.
 
-Forge is worth it when the code lives somewhere an agent can't go:
+| | Mini Forge | Forge |
+|---|---|---|
+| Distribution | One Python file | Python package |
+| Setup | Download and run | Install |
+| Operations | 11 | 16 public, plus extensions |
+| File inspection | Yes | Advanced |
+| Targeted code editing | Yes | Yes |
+| Python execution | Yes | Configurable |
+| Recovery | Undo and redo | Revert, resume and rerun |
+| File transfers | — | Copy and move |
+| Language adapters | — | Extensible |
+| Run history | Last packet | Persistent history |
+| Custom operations | — | Yes |
 
-- Pythonista on iOS — the original reason Forge exists
-- machines where you can't install a coding agent
-- air-gapped or restricted environments
-- any setup where you want the AI to have eyes on the code but no hands on
-  the keyboard
+Start with Mini Forge. Move to Forge when your projects need more
+powerful inspection, recovery or integration.
 
-If you're already running Claude Code or Cursor against a normal repo on a
-normal laptop, you probably don't need Forge.
+Each version carries its own operating manual.
 
-## The vocabulary
+- **Mini Forge** — `BOOT`
+- **Forge** — `FORGE boot`
 
-Sixteen operations, deliberately:
+Start a new conversation with the manual for the version you're using.
 
-| Area                | Operations                                             |
-| ------------------- | ------------------------------------------------------ |
-| Forge itself        | `FORGE`                                                |
-| Inspect             | `MAP`, `READ`, `SEARCH`                                |
-| Edit                | `WRITE`, `REPLACE`, `INSERT`, `DELETE`, `COPY`, `MOVE` |
-| Execute and recover | `RUN`, `DIFF`, `REVERT`, `BRANCH`                      |
-| Utilities           | `URL`, `ALIAS`                                         |
+## What can Mini Forge do?
 
-The model doesn't have to memorise them. `FORGE ops` lists them; `FORGE help
-REPLACE` explains one. The installed runtime is the documentation.
+| Command | Purpose |
+|---|---|
+| `BOOT` | Teach the assistant and map the workspace |
+| `MAP` | Explore a directory |
+| `READ` | Read a file, line range or Python definition |
+| `SEARCH` | Find text in Python source |
+| `WRITE` | Create or replace a file |
+| `REPLACE` | Replace a code target or exact text block |
+| `INSERT` | Add code beside a target or anchor |
+| `DELETE` | Delete a file |
+| `RUN` | Execute a Python script and capture its output |
+| `UNDO` | Restore the previous recorded file changes |
+| `LAST` | Recover the previous packet |
 
-Host environments can add their own extensions without expanding the portable
-core.
+Mini Forge checks Python syntax before writing files, supports
+version-pinned edits and rolls back earlier file edits when a
+mutation fails.
 
-Not using Pythonista? Skip to [Other ways to run Forge](#other-ways-to-run-forge)
-or [Installation options](#installation-options).
+Run `UNDO` again to redo. Run `LAST` if you lose the clipboard result.
 
-## Pythonista: one-copy install
+## Install Forge
 
-Pythonista is where Forge started, and it remains the cleanest example of the
-clipboard loop.
+### Pythonista
 
-Create any temporary Python script, paste the following into it, and run it
-once:
+Create a temporary Python script and run the following after
+reviewing the bootstrap source.
 
-```
-import urllib.request
+[View the Pythonista bootstrap](bootstrap/pythonista.py)
 
-url = (
-    'https://raw.githubusercontent.com/'
-    'jackatttack/Forge/main/bootstrap/pythonista.py'
-)
+    import urllib.request
 
-with urllib.request.urlopen(url) as response:
-    source = response.read()
+    url = (
+        'https://raw.githubusercontent.com/'
+        'jackatttack/Forge/main/bootstrap/pythonista.py'
+    )
 
-exec(
-    compile(
-        source,
-        'forge_bootstrap.py',
-        'exec',
-    ),
-    {
-        '__name__': '__main__',
-        '__file__': 'forge_bootstrap.py',
-    },
-)
-```
+    with urllib.request.urlopen(url) as response:
+        source = response.read()
 
-That is the whole bootstrap.
+    exec(
+        compile(source, 'forge_bootstrap.py', 'exec'),
+        {
+            '__name__': '__main__',
+            '__file__': 'forge_bootstrap.py',
+        },
+    )
 
-It installs Portable Forge into `~/Documents/site-packages-3/forge` and creates:
+The installer creates `forge_entry.py` in your Pythonista Documents
+folder.
 
-```
-~/Documents/forge_entry.py
-```
+The optional editorkit installation provides Anvil, an interactive
+run view with help, starting bundles and a guided tour.
 
-The Pythonista console UI is packaged inside Forge at
-`forge.adapters.pythonista.console_ui`; no separate root renderer is required.
+To begin a new conversation, copy:
 
-On first install, `forge_entry.py` opens in Pythonista ready to use.
+    FORGE boot
 
-The bootstrap then offers editorkit (press Enter for yes). With it, runs land
-in Anvil, Forge's run view with Help, starting bundles and a guided tour.
-Without it, Forge shows its built-in landing.
+Run `forge_entry.py` and paste the result into your AI chat.
 
-### Starting a new AI session
+### Desktop
 
-Forge can teach the model how to use Forge.
+    pip install portable-forge
 
-Copy this onto the clipboard:
+Run a bundle from a file or standard input:
 
-```
-FORGE boot
-```
+    python -m forge bundle.txt
 
-Run `forge_entry.py`, then paste the returned `FORGE FIRST BOOT` text into
-ChatGPT, Claude, or another LLM.
+    python -m forge < bundle.txt
 
-That guide tells the model how the Forge loop works and asks it to begin with
-a small read-only orientation bundle:
+From a local repository checkout:
 
-```
-MAP .
-DEPTH: 2
+    python install.py --source .
 
-FORGE ops
-```
+See the [installation guide](docs/INSTALLING.md) for other options.
 
-The model gives you that bundle. Run it with `forge_entry.py` and paste the
-returned packet back into the conversation.
+## Going further
 
-From there, the normal loop is simply:
+Forge includes a self-describing operation catalogue and comprehensive
+help for models and humans.
 
-```
-1. The model gives you a Forge bundle.
-2. Run `forge_entry.py`.
-3. Forge works against your Pythonista Documents folder.
-4. The result goes back onto the clipboard.
-5. Paste it into the conversation.
-6. Repeat.
-```
+    FORGE ops
 
-No special AI integration is required. If the model can produce text and read
-the text you return, it can work through Forge.
+    FORGE help REPLACE
 
-## Other ways to run Forge
+    FORGE help REPLACE full
 
-The clipboard loop is only one host.
+    FORGE docs
 
-Forge can also run from a terminal:
+    FORGE audit
 
-```
-python -m forge bundle.txt
-```
-
-or from stdin:
-
-```
-python -m forge < bundle.txt
-```
-
-It can also be embedded in another Python program:
-
-```
-import forge
-
-run = forge.run_text(
-    bundle,
-    project_root="/path/to/project",
-)
-
-result = forge.render_standard(run)
-```
-
-That means a clipboard launcher, terminal, editor extension, GUI, web view, or
-another transport can all sit around the same portable runtime.
-
-## Installation options
-
-### PyPI
-
-Forge is distributed as:
-
-```
-portable-forge
-```
-
-Install it with:
-
-```
-pip install portable-forge
-```
-
-The Python import remains:
-
-```
-import forge
-```
-
-### Local checkout
-
-Portable Forge includes a standard-library-only installer:
-
-```
-python install.py --source .
-```
-
-### GitHub source
-
-Install from the stable v0.1.2 release:
-
-```
-python install.py --github jackatttack/Forge --ref v0.1.2
-```
-
-Or deliberately install the current development branch:
-
-```
-python install.py --github jackatttack/Forge --ref main
-```
-
-The installer protects existing Python packages from accidental namespace
-collisions.
-
-For the full installation guide, see [docs/INSTALLING.md](docs/INSTALLING.md).
-
-## Safety model
-
-Forge can edit and execute local project code, so its boundaries are explicit.
-
-The complete bundle is parsed before execution, project operations stay inside
-an explicit project root, mutations are reported, and recovery information is
-recorded where appropriate.
-
-The user or host still decides when a bundle is actually run.
-
-For the full model, see [docs/SAFETY.md](docs/SAFETY.md).
-
-## Portable core and host adapters
-
-Forge itself does not depend on Pythonista, a clipboard API, a UI toolkit, or
-a particular operating system.
-
-Environment-specific behaviour lives in small host adapters around the portable
-runtime.
-
-The central rule is:
-
-**Adapters import Forge. Forge never imports adapters.**
-
-For the architecture and host contract, see
-[docs/HOST_ADAPTERS.md](docs/HOST_ADAPTERS.md).
-
-## Public Python API
-
-The intended Python API is deliberately small:
-
-```
-forge.run_text(...)
-forge.render_standard(...)
-forge.make_environment(...)
-forge.standard_environment(...)
-forge.first_boot_text()
-```
-
-Most users should never need to import `forge.core` or `forge.packages`
-directly.
-
-For embedding examples, see [docs/EMBEDDING.md](docs/EMBEDDING.md).
-
-## Learn more
-
-The README is the front door. The deeper technical material lives in the docs:
+The portable runtime supports custom operations, language adapters
+and different host environments.
 
 - [How Forge works](docs/HOW_FORGE_WORKS.md)
-- [Installing Forge](docs/INSTALLING.md)
-- [Safety model](docs/SAFETY.md)
+- [Installation guide](docs/INSTALLING.md)
 - [Host adapters](docs/HOST_ADAPTERS.md)
-- [Embedding Forge](docs/EMBEDDING.md)
+- [Custom operations](docs/CUSTOM_OPS.md)
+- [Embedding Forge in Python](docs/EMBEDDING.md)
 
-The installed runtime is also part of the documentation:
+## Safety
 
-```
-FORGE ops
+You choose which bundles to run.
 
-FORGE help <OP>
+Read proposed instructions before executing them. File operations
+are constrained to configured workspace roots, but `RUN` executes
+Python with the permissions of its host application.
 
-FORGE help <OP> full
-```
+Recovery mechanisms cover recorded file changes. They cannot undo
+arbitrary effects of executed programs.
+
+Packets may contain source code, filenames, paths and program output.
+Review them before sharing with any AI service.
+
+Mini Forge stores its latest packet and undo information locally in
+hidden files. Full Forge maintains structured run history and recovery
+records.
+
+See the [Forge safety model](docs/SAFETY.md).
 
 ## Project status
 
-Forge is an early portable project built out of a real daily AI coding
-workflow.
-
-It began as a way to make coding with a chat model on an iPhone dramatically
-less tedious, then grew into a portable text protocol that can sit behind
-different Python environments and host interfaces.
-
-The API, adapters, packaging, and presentation may continue to evolve before a
-stable 1.0 release.
+Forge is actively developed and used for real projects. The public
+API, packaging and host integrations may evolve before a stable
+1.0 release.
 
 ## License
 
-Forge is released under the MIT License. See [LICENSE](LICENSE).
+MIT License. See [LICENSE](LICENSE).

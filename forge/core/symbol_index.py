@@ -1,5 +1,6 @@
 """
-Symbol index for Python directories.
+Symbol index for source directories: Python, plus any file type a language
+adapter outlines (core/languages.py), such as JavaScript.
 
 Role: gather · Part of: forge/core
 
@@ -17,6 +18,7 @@ import fnmatch
 import os
 import textwrap
 
+from forge.core import languages
 from forge.core.file_safety import read_text
 
 
@@ -28,6 +30,10 @@ LINE_WIDTH = 100
 # Key values longer than this are shortened so one odd value cannot flood
 # the index.
 MAX_VALUE_CHARS = 40
+
+# Non-Python files bigger than this are listed but not outlined, so a
+# vendored bundle cannot stall a map.
+MAX_OUTLINE_BYTES = 300000
 
 
 def collect_python_files(abs_path, skip_dir_names, globs=()):
@@ -48,7 +54,7 @@ def collect_python_files(abs_path, skip_dir_names, globs=()):
 
     def keep(path):
         name = os.path.basename(path)
-        if not name.endswith('.py'):
+        if not name.endswith('.py') and not languages.outlines(path):
             stats['non_python'] += 1
             return False
         if globs and not any(
@@ -96,11 +102,18 @@ def summarise_file(abs_file, key=None):
     """
     summary = {'classes': [], 'functions': [], 'key_values': [], 'error': ''}
 
+    if not abs_file.endswith('.py') and os.path.getsize(abs_file) > MAX_OUTLINE_BYTES:
+        summary['error'] = 'not outlined: over %d KB' % (MAX_OUTLINE_BYTES // 1000)
+        return summary
+
     try:
         source = read_text(abs_file)
     except Exception as e:
         summary['error'] = 'unreadable: %s' % type(e).__name__
         return summary
+
+    if not abs_file.endswith('.py'):
+        return _summarise_with_language(abs_file, source, summary)
 
     try:
         tree = ast.parse(source, filename=abs_file)
@@ -117,6 +130,34 @@ def summarise_file(abs_file, key=None):
     if key:
         summary['key_values'] = _key_values(tree, key)
 
+    return summary
+
+
+def _summarise_with_language(abs_file, source, summary):
+    """Summarise classes and functions from a language adapter.
+
+    Adapters with MAP_QUALIFIED_SYMBOLS expose embedded classes and
+    functions under their qualified names. Other adapters retain the
+    top-level-only behaviour. KEY values are Python-only.
+    """
+    language = languages.for_path(abs_file)
+    try:
+        items = list(language.outline(source, abs_file) or []) if language else []
+    except Exception as error:
+        summary['error'] = 'does not parse: %s' % str(error)[:80]
+        return summary
+    qualified = getattr(language, 'MAP_QUALIFIED_SYMBOLS', False)
+    for item in items:
+        parent = item.get('parent')
+        if parent and not qualified:
+            continue
+        name = str(item.get('name'))
+        if parent:
+            name = '%s.%s' % (parent, name)
+        if item.get('kind') == 'class':
+            summary['classes'].append(name)
+        elif item.get('kind') == 'function':
+            summary['functions'].append(name)
     return summary
 
 
@@ -226,12 +267,16 @@ def render_symbol_index(abs_path, target, skip_dir_names, globs=(), key=None, li
     shown = paths[:limit]
     base = abs_path if os.path.isdir(abs_path) else os.path.dirname(abs_path)
 
+    python_count = sum(1 for path in paths if path.endswith('.py'))
     lines = [
         'MAP ' + target,
         'TYPE=symbol-index',
         'path: ' + target,
-        'python files: %d' % len(paths),
+        'python files: %d' % python_count,
     ]
+    if len(paths) > python_count:
+        lines.append('other source files: %d (outlined by language adapters)'
+                     % (len(paths) - python_count))
     if globs:
         lines.append('glob: ' + ','.join(globs))
     if key:

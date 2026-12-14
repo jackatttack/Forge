@@ -5,6 +5,7 @@ Role: check · Part of: forge/tests · Entry
 
 import ast
 import os
+import unittest
 
 
 ROOT = os.path.dirname(
@@ -88,6 +89,19 @@ def test_multiple_nuls_are_all_escaped():
     assert clipboard_safe_text(
         '\x00a\x00'
     ) == r'\x00a\x00'
+
+
+class LauncherSafetyTests(unittest.TestCase):
+    """Expose the standalone checks to unittest discovery."""
+
+    def test_literal_nul_is_escaped(self):
+        test_literal_nul_is_escaped()
+
+    def test_normal_packet_text_is_unchanged(self):
+        test_normal_packet_text_is_unchanged()
+
+    def test_multiple_nuls_are_all_escaped(self):
+        test_multiple_nuls_are_all_escaped()
 
 
 def main():

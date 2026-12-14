@@ -127,8 +127,8 @@ HINTS = {
     },
 
     'compile': {
-        'message': 'WRITE refused Python that would not compile.',
-        'why': 'Forge compile-checks Python before writing it.',
+        'message': 'WRITE refused a body that would not compile (Python) or parse (a checked language).',
+        'why': 'Forge checks Python, and any file type with a language adapter, before writing it.',
         'next': [
             'Fix the syntax and retry.',
             'Use ALLOW_BROKEN: yes only for deliberate broken fixtures.',
@@ -175,6 +175,21 @@ def validate(parsed_op):
     return errors
 
 
+def _preflight_language_error(target, body):
+    """The same refusal for a file type a language adapter checks
+    (core/languages.py); '' when none does or the body parses."""
+    from forge.core import languages
+
+    blocked = languages.check(target, body)
+    if not blocked:
+        return ''
+    return (
+        'WRITE refused: %s would not parse. Line %s: %s. '
+        'Use ALLOW_BROKEN: yes only for deliberate broken fixtures.'
+        % (target, blocked[0], blocked[1])
+    )
+
+
 def _preflight_compile_error(parsed_op):
     """Return why a Python body cannot compile, or '' when it can.
 
@@ -188,10 +203,10 @@ def _preflight_compile_error(parsed_op):
     directives = parsed_op.get('directives') or {}
     body = parsed_op.get('body') or ''
 
-    if not target.endswith('.py') or not body:
+    if not body or _truthy(directives.get('ALLOW_BROKEN')):
         return ''
-    if _truthy(directives.get('ALLOW_BROKEN')):
-        return ''
+    if not target.endswith('.py'):
+        return _preflight_language_error(target, body)
     if _truthy(directives.get('FINAL_NEWLINE')):
         body += '\n'
 
@@ -349,7 +364,7 @@ def execute(ctx, parsed_op, result):
     except CompileBlocked as e:
         result['status'] = 'FAILED_COMPILE'
         result['message'] = (
-            'WRITE refused: file would not compile. '
+            'WRITE refused: file would not ' + e.verb + '. '
             'Line %s: %s. File untouched. '
             'Use ALLOW_BROKEN: yes only for deliberate broken fixtures.'
             % (

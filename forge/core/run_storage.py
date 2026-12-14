@@ -89,47 +89,6 @@ def _is_forge_home(path):
     )
 
 
-def _find_forge_home_from_path(path):
-    """
-    Compatibility helper for an explicitly supplied path.
-
-    No cwd, environment variable, or host discovery is performed.
-    """
-    value = str(
-        path
-        or ''
-    ).strip()
-
-    if not value:
-        return ''
-
-    cur = os.path.abspath(
-        value
-    )
-
-    if os.path.isfile(
-        cur
-    ):
-        cur = os.path.dirname(
-            cur
-        )
-
-    for _ in range(12):
-        if _is_forge_home(
-            cur
-        ):
-            return cur
-
-        parent = os.path.dirname(
-            cur
-        )
-
-        if parent == cur:
-            break
-
-        cur = parent
-
-    return ''
 
 
 def forge_home(
@@ -333,11 +292,21 @@ def _ensure(path):
 
 
 def _write(path, text):
-    parent = os.path.dirname(path)
-    if parent and not os.path.isdir(parent):
-        os.makedirs(parent)
-    with open(path, 'w', encoding='utf-8') as f:
-        f.write(text)
+    """Publish a complete artifact or leave the previous copy intact."""
+    import tempfile
+
+    parent = os.path.dirname(os.path.abspath(path))
+    os.makedirs(parent, exist_ok=True)
+    fd, staged = tempfile.mkstemp(prefix='.forge-run-', dir=parent)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(staged, path)
+    finally:
+        if os.path.exists(staged):
+            os.remove(staged)
 
 
 def _read(path):
@@ -466,19 +435,6 @@ def prune_runs(
     if not os.path.isdir(root):
         return []
 
-    try:
-        names = [
-            name
-            for name in os.listdir(root)
-            if os.path.isdir(
-                os.path.join(
-                    root,
-                    name,
-                )
-            )
-        ]
-    except OSError:
-        return []
 
     from .run_history import apply_tiers, history_days
 
@@ -635,6 +591,22 @@ def write_run(run, environment=None):
         manifest_touched
     )
 
+    # Publish recovery information as soon as its snapshots are ready.
+    # A later failure writing presentation artifacts must not prevent
+    # restoration of changes already made by this run.
+    _write(
+        os.path.join(
+            root,
+            'manifest.json',
+        ),
+        json.dumps(
+            manifest,
+            indent=2,
+            sort_keys=True,
+        )
+        + '\n',
+    )
+
     _write(
         os.path.join(
             root,
@@ -661,19 +633,6 @@ def write_run(run, environment=None):
         ),
         run.get('surface_text')
         or '',
-    )
-
-    _write(
-        os.path.join(
-            root,
-            'manifest.json',
-        ),
-        json.dumps(
-            manifest,
-            indent=2,
-            sort_keys=True,
-        )
-        + '\n',
     )
 
     # run.json keeps references and each op's records, not repeated file

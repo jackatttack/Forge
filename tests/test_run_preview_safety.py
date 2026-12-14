@@ -5,6 +5,7 @@ Role: check · Part of: forge/tests · Entry
 
 import ast
 import os
+import unittest
 
 
 ROOT = os.path.dirname(
@@ -168,6 +169,22 @@ def test_runs_paths_use_bounded_preview():
     ]
 
     assert len(calls) >= 2
+
+
+class RunPreviewSafetyTests(unittest.TestCase):
+    """Expose the standalone checks to unittest discovery."""
+
+    def test_small_artifact_is_unchanged(self):
+        test_small_artifact_is_unchanged()
+
+    def test_large_artifact_is_truncated_by_bytes(self):
+        test_large_artifact_is_truncated_by_bytes()
+
+    def test_truncation_never_emits_broken_utf8(self):
+        test_truncation_never_emits_broken_utf8()
+
+    def test_runs_paths_use_bounded_preview(self):
+        test_runs_paths_use_bounded_preview()
 
 
 def main():

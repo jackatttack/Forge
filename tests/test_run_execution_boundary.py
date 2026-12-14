@@ -96,6 +96,22 @@ class RunExecutionBoundaryTests(unittest.TestCase):
                 if diagnostic:
                     self.assertIn(diagnostic, result['data']['stderr'])
 
+    def test_imports_do_not_cross_roots_after_failure_or_success(self):
+        name = '_run_root_probe'
+        self.assertNotIn(name, sys.modules)
+        self.addCleanup(sys.modules.pop, name, None)
+        for value, code in [('A', 1), ('B', 0), ('C', 0)]:
+            result = self.run_source(
+                "with open('_run_root_probe.py', 'w') as f:\n"
+                "    f.write(%r)\n"
+                "import _run_root_probe as probe\n"
+                "print(probe.VALUE)\n"
+                "raise SystemExit(%d)\n"
+                % ('VALUE = ' + repr(value), code)
+            )
+            self.assertEqual(result['data']['exit_code'], code)
+            self.assertEqual(result['data']['stdout'].strip(), value)
+
     def test_script_is_registered_main(self):
         result = self.run_source(
             'import __main__\n'

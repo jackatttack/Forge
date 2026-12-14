@@ -254,9 +254,10 @@ implicit definition search.
 
 SEARCH never reads every file. Two filters apply before matching:
 
-Extension. Text search defaults to .py, .txt, and .md. AST search
-defaults to .py. Configuration and data files such as .yml, .json,
-.toml, and .cfg are therefore invisible by default.
+Extension. Text search defaults to .py, .txt, .md, .js, .html and
+.css. AST search defaults to .py. Configuration and data files such as
+.yml, .json, .toml and .cfg, and .mjs bundles, are therefore invisible
+by default.
 
     SEARCH . FOR workflow_dispatch
     EXT: all
@@ -267,8 +268,8 @@ from the walk, along with dot-directories such as .github.
 Because "0 hits" and "never looked" are easy to confuse, results report
 their own scope:
 
-    EXT=.md,.py,.txt
-    skipped: 147 files by extension (searched .md,.py,.txt — use EXT: all to widen)
+    EXT=.css,.html,.js,.md,.py,.txt
+    skipped: 147 files by extension (searched .css,.html,.js,.md,.py,.txt — use EXT: all to widen)
     skipped dirs: .github
 
 Those lines appear only when something was actually skipped. A search

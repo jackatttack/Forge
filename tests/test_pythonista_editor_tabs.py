@@ -18,15 +18,20 @@ class FakeTab(object):
     def __init__(self, path, text):
         self.path = os.path.realpath(path)
         self.buffer = text
+        self.identity = id(self)
 
     def text(self):
         return self.buffer
 
-    def replace(self, start, end, new_text):
+    def replace(self, start, end, new_text, expected=None):
+        if expected is not None and self.buffer != expected:
+            return False
+
         units = self.buffer.encode('utf-16-le')
         self.buffer = (
             units[:start * 2] + new_text.encode('utf-16-le') + units[end * 2:]
         ).decode('utf-16-le')
+        return True
 
 
 class BrokenTab(FakeTab):
@@ -124,6 +129,51 @@ def test_changed_span_is_the_smallest_middle():
 
 class EditorTabsTests(unittest.TestCase):
     """unittest discovery only collects TestCase classes."""
+
+    def test_mid_write_edit_survives(self):
+        path = scratch_file('old')
+        tab = FakeTab(path, 'old')
+        use_tabs([tab])
+        self.addCleanup(reset)
+
+        def edit(path):
+            tab.buffer = 'typing'
+
+        host_hooks.register(before_write=edit)
+
+        with self.assertWarns(UserWarning):
+            write_text(path, 'disk')
+
+        self.assertEqual(tab.buffer, 'typing')
+        self.assertEqual(read(path), 'disk')
+
+    def test_broken_refresh_does_not_stop_other_tabs(self):
+        class VanishingTab(FakeTab):
+            def replace(self, *args, **kwargs):
+                raise RuntimeError('gone')
+
+        path = scratch_file('old')
+        good = FakeTab(path, 'old')
+        use_tabs([VanishingTab(path, 'old'), good])
+        self.addCleanup(reset)
+
+        with self.assertWarns(UserWarning):
+            write_text(path, 'new')
+
+        self.assertEqual(good.buffer, 'new')
+
+    def test_new_tab_is_not_overwritten(self):
+        path = scratch_file('old')
+        tabs = [FakeTab(path, 'old')]
+        late = FakeTab(path, 'unsaved')
+        use_tabs(tabs)
+        self.addCleanup(reset)
+
+        host_hooks.register(before_write=lambda path: tabs.append(late))
+        write_text(path, 'new')
+
+        self.assertEqual(late.buffer, 'unsaved')
+        self.assertEqual(tabs[0].buffer, 'new')
 
     def test_no_hooks_writes_as_before(self):
         test_no_hooks_writes_as_before()

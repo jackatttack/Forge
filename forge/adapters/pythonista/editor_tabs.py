@@ -23,6 +23,8 @@ no tabs are found and Forge writes exactly as it did before.
 """
 
 import os
+import threading
+import warnings
 
 from forge.core.host_hooks import HostRefusal, register
 
@@ -60,6 +62,7 @@ class PythonistaTab(object):
     def __init__(self, path, controller):
         self.path = path
         self._controller = controller
+        self.identity = str(getattr(controller, 'ptr', id(controller)))
 
     def text(self):
         from objc_util import on_main_thread
@@ -69,18 +72,26 @@ class PythonistaTab(object):
             return str(self._controller.editorView().textView().text())
         return read()
 
-    def replace(self, start, end, new_text):
-        """Replace UTF-16 positions start..end of the buffer with new_text."""
+    def replace(self, start, end, new_text, expected):
+        """Replace only if this tab still contains the checked text."""
         from objc_util import NSRange, ObjCClass, on_main_thread
 
         @on_main_thread
         def apply():
+            if os.path.realpath(str(self._controller.filePath())) != self.path:
+                return False
+
             text_view = self._controller.editorView().textView()
+            if str(text_view.text()) != expected:
+                return False
+
             span = ObjCClass('OMTextRange').rangeWithNSRange_(
                 NSRange(start, end - start)
             )
             text_view.replaceRange_withText_(span, new_text)
-        apply()
+            return True
+
+        return apply()
 
 
 def pythonista_tabs():
@@ -126,41 +137,72 @@ def read_disk(path):
         return None
 
 
+# Keep the checked buffers for one write on each calling thread.
+# A refused or abandoned write is discarded by the next before hook.
+_pending = threading.local()
+
+
 def before_write(path):
-    """Refuse the write if an open tab's text differs from the disk."""
+    """Reject existing conflicts and remember the checked tab contents."""
+    _pending.write = None
+    snapshots = {}
     disk = read_disk(path)
     if disk is None:
-        return  # a new file, or not text: no tab edits worth protecting
+        return
+
     for tab in tabs_for(path):
         try:
             buffer = tab.text()
         except Exception:
             continue
+
         if without_final_newline(buffer) != without_final_newline(disk):
             raise HostRefusal(
                 '%s is open in a Pythonista editor tab whose text differs '
                 'from the file on disk (unsaved edits or a stale copy). '
-                'Close or reload that tab, then rerun.' % os.path.basename(path)
+                'Preserve your edits before reloading, then rerun.'
+                % os.path.basename(path)
             )
+
+        snapshots[tab.identity] = buffer
+
+    _pending.write = (path, snapshots)
 
 
 def after_write(path):
-    """Put the file's new text into every loaded tab that shows it."""
-    tabs = tabs_for(path)
-    if not tabs:
+    """Refresh only tabs that still hold the checked text."""
+    pending = getattr(_pending, 'write', None)
+    _pending.write = None
+    if not pending or pending[0] != path or not pending[1]:
         return
+
     new_text = read_disk(path)
     if new_text is None:
         return
-    for tab in tabs:
-        old_text = tab.text()
-        if old_text == new_text:
-            continue
-        start, old_end, new_end = changed_span(old_text, new_text)
-        tab.replace(
-            utf16_length(old_text[:start]),
-            utf16_length(old_text[:old_end]),
-            new_text[start:new_end],
+
+    missed = False
+    for tab in tabs_for(path):
+        try:
+            old = pending[1].get(tab.identity)
+            if old is None or old == new_text:
+                continue
+
+            start, end, stop = changed_span(old, new_text)
+            if not tab.replace(
+                utf16_length(old[:start]),
+                utf16_length(old[:end]),
+                new_text[start:stop],
+                old,
+            ):
+                missed = True
+
+        except Exception:
+            # One unavailable tab must not prevent other tabs updating.
+            missed = True
+
+    if missed:
+        warnings.warn(
+            'Disk updated. Check unsaved tabs before reloading ' + path
         )
 
 

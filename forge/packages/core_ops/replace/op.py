@@ -110,7 +110,7 @@ HELP = {
         'The OLD block differs from current text or whitespace.',
         'OLD matched repeatedly without OCCURRENCE or ALL.',
         'ALL: yes was supplied without CONFIRM: yes.',
-        'A Python replacement would not compile.',
+        'A replacement would not compile (Python) or parse (a checked language).',
     ],
     'safe_usage': [
         'READ the exact current target or range first.',
@@ -127,8 +127,8 @@ HELP = {
 HINTS = {
     '_max_hints': 1,
     'failed_compile': {
-        'message': 'The replacement would break the Python file, so nothing was written.',
-        'why': 'Forge compiles the patched result before writing. The error names the failing line in the would-be result.',
+        'message': 'The replacement would break the file, so nothing was written.',
+        'why': 'Forge checks the patched result before writing: Python must compile, and a file type with a language adapter must parse. The error names the failing line in the would-be result.',
         'next': [
             'Check the body for unterminated strings, unbalanced brackets, or bad indentation.',
             'READ the target again and rebuild the body from the current source.',
@@ -272,13 +272,6 @@ HINTS = {
 }
 
 
-def _root(ctx):
-    from forge.core.environment import path_from_ctx
-
-    return path_from_ctx(
-        ctx,
-        'project_root',
-    )
 
 
 def _parse_lines(value):
@@ -456,8 +449,8 @@ def _execute_ast(ctx, parsed_op, result):
     except CompileBlocked as e:
         result['status'] = 'FAILED_COMPILE'
         result['message'] = (
-            'Patch refused: result would not compile. Line %s: %s. '
-            'File untouched.' % (e.lineno, e.msg)
+            'Patch refused: result would not %s. Line %s: %s. '
+            'File untouched.' % (e.verb, e.lineno, e.msg)
         )
         return
     except OSError as e:
@@ -556,8 +549,8 @@ def _execute_file_range(ctx, parsed_op, result):
     except CompileBlocked as e:
         result['status'] = 'FAILED_COMPILE'
         result['message'] = (
-            'Patch refused: result would not compile. Line %s: %s. '
-            'File untouched.' % (e.lineno, e.msg)
+            'Patch refused: result would not %s. Line %s: %s. '
+            'File untouched.' % (e.verb, e.lineno, e.msg)
         )
         return
     except Exception as e:
@@ -655,8 +648,8 @@ def _execute_block(ctx, parsed_op, result):
     except CompileBlocked as e:
         result['status'] = 'FAILED_COMPILE'
         result['message'] = (
-            'Patch refused: result would not compile. Line %s: %s. '
-            'File untouched.' % (e.lineno, e.msg)
+            'Patch refused: result would not %s. Line %s: %s. '
+            'File untouched.' % (e.verb, e.lineno, e.msg)
         )
         return
     except OSError as e:

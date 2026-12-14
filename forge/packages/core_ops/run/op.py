@@ -272,7 +272,7 @@ def validate(parsed_op):
 KEPT_MODULE_FOLDERS = ('forge_local', '.forge')
 
 
-def _evict_workspace_modules(roots):
+def _evict_workspace_modules(roots, saved=None):
     """Drop cached project modules so this RUN imports them fresh.
 
     RUN executes inside Forge's own process. Without this, a module imported
@@ -283,6 +283,8 @@ def _evict_workspace_modules(roots):
     Only modules loaded from files under `roots` are dropped. Forge itself
     (forge, forge.*, forge_*), installed packages (site-packages*) and
     KEPT_MODULE_FOLDERS are never touched. Returns the evicted names.
+    Supply a dictionary to retain the original module objects for
+    restoration when the script finishes.
     """
     prefixes = set()
     for root in roots:
@@ -301,7 +303,7 @@ def _evict_workspace_modules(roots):
             continue
 
         path = getattr(module, '__file__', None)
-        if not path:
+        if not isinstance(path, str) or not path:
             continue
         path = os.path.abspath(path)
         prefix = next((p for p in prefixes if path.startswith(p)), None)
@@ -315,6 +317,8 @@ def _evict_workspace_modules(roots):
         ):
             continue
 
+        if saved is not None:
+            saved[name] = module
         sys.modules.pop(name, None)
         evicted.append(name)
     return evicted
@@ -524,6 +528,7 @@ def execute(ctx, parsed_op, result):
         '__builtins__': __builtins__,
     })
 
+    saved_modules = {}
     try:
         sys.modules['__main__'] = script_module
         # Some hosts turn sys.exit into KeyboardInterrupt. Preserve the
@@ -532,25 +537,15 @@ def execute(ctx, parsed_op, result):
         sys.argv = argv
         os.chdir(root)
 
-        for extra in reversed(extra_paths):
-            if extra not in sys.path:
-                sys.path.insert(0, extra)
+        # Explicit PATHS win in declaration order. Keep root before script.
+        # Move existing entries too, so precedence is deterministic.
+        for path in reversed(extra_paths + [root, script_dir]):
+            while path in sys.path:
+                sys.path.remove(path)
+            sys.path.insert(0, path)
 
-        for path in (
-            script_dir,
-            root,
-        ):
-            if (
-                path
-                and path not in sys.path
-            ):
-                sys.path.insert(
-                    0,
-                    path,
-                )
-
-        # Fresh imports of project code on every RUN; see the helper.
-        _evict_workspace_modules((root, script_dir))
+        # Save the host's workspace modules and import project code fresh.
+        _evict_workspace_modules((root,), saved_modules)
 
         with contextlib.redirect_stdout(
             stdout_buffer
@@ -593,6 +588,13 @@ def execute(ctx, parsed_op, result):
         sys.argv = old_argv
         sys.path[:] = old_path
         os.chdir(old_cwd)
+
+        # A later RUN may belong to a completely different workspace.
+        # Remove this script's imports even when the script failed.
+        try:
+            _evict_workspace_modules((root,))
+        finally:
+            sys.modules.update(saved_modules)
 
     stdout_text = (
         stdout_buffer.getvalue()

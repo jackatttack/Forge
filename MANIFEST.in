@@ -1,6 +1,7 @@
 include README.md
 include LICENSE
 include install.py
+include mini_forge.py
 recursive-include docs *
 recursive-include examples *
 recursive-include adapters *

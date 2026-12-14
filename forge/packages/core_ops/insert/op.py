@@ -160,8 +160,8 @@ HELP = {
 HINTS = {
     '_max_hints': 1,
     'failed_compile': {
-        'message': 'The insert would break the Python file, so nothing was written.',
-        'why': 'Forge compiles the result before writing. The error names the failing line in the would-be result.',
+        'message': 'The insert would break the file, so nothing was written.',
+        'why': 'Forge checks the result before writing: Python must compile, and a file type with a language adapter must parse. The error names the failing line in the would-be result.',
         'next': [
             'Check the body for unterminated strings, unbalanced brackets, or bad indentation.',
             'Check INDENT/POSITION: a wrong indent level can make valid code invalid in context.',
@@ -555,8 +555,8 @@ def _execute_plain_file(ctx, parsed_op, result):
     except CompileBlocked as e:
         result['status'] = 'FAILED_COMPILE'
         result['message'] = (
-            'Insert refused: result would not compile. Line %s: %s. '
-            'File untouched.' % (e.lineno, e.msg)
+            'Insert refused: result would not %s. Line %s: %s. '
+            'File untouched.' % (e.verb, e.lineno, e.msg)
         )
         return
     except OSError as e:
@@ -759,8 +759,8 @@ def _execute_ast(ctx, parsed_op, result):
     except CompileBlocked as e:
         result['status'] = 'FAILED_COMPILE'
         result['message'] = (
-            'Insert refused: result would not compile. Line %s: %s. '
-            'File untouched.' % (e.lineno, e.msg)
+            'Insert refused: result would not %s. Line %s: %s. '
+            'File untouched.' % (e.verb, e.lineno, e.msg)
         )
         return
     except OSError as e:
