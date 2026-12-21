@@ -12,4 +12,6 @@ venv/
 artifacts/
 .mini_forge_undo.json
 .mini_forge_last.txt
+.mini_forge_bundle.txt
+.mini_forge_resume.json
 __pycache__/

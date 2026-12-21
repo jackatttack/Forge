@@ -60,7 +60,7 @@ class TestMiniForge(unittest.TestCase):
         (self.root / "hello.py").write_text("x = 1\n")
         p = self.run_b("BOOT")
         self.assertIn("Status: APPLIED", p)
-        self.assertIn("## OPERATIONS (11)", p)
+        self.assertIn("## OPERATIONS (12)", p)
         self.assertIn("## RUNTIME", p)
         self.assertIn("hello.py", p)
 

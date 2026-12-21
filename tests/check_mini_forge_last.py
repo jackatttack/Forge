@@ -99,8 +99,8 @@ with tempfile.TemporaryDirectory() as folder:
     print('PASS  fresh harness recovery')
 
     result = execute('BOOT')
-    assert 'OPERATIONS (11)' in result
-    assert '1.0.0-rc4' in result
+    assert 'OPERATIONS (12)' in result
+    assert '1.0.0-rc5' in result
     assert '- LAST' in result
     print('PASS  updated boot manual')
 

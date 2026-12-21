@@ -17,7 +17,7 @@ No API keys. No background agent. You decide what runs.
 [Download Mini Forge](https://raw.githubusercontent.com/jackatttack/Forge/main/mini_forge.py)
 · [Read the source](mini_forge.py)
 
-### On iPhone or iPad
+### In Pythonista (iPhone or iPad)
 
 **Five lines to install. Two taps to start.**
 
@@ -46,6 +46,18 @@ Check the returned workspace map before sharing it.
 
 That's the entire setup. Mini Forge carries its own operating manual
 and teaches the model how to work with it.
+
+### In Juno (iPhone or iPad)
+
+Paste this into a notebook cell and run it.
+
+    import urllib.request, os, runpy
+    p = os.path.expanduser('~').split('/Library/')[0] + '/Documents/mini_forge.py'
+    urllib.request.urlretrieve('https://raw.githubusercontent.com/jackatttack/Forge/main/mini_forge.py', p)
+    runpy.run_path(p)['system_clipboard']()[1]('BOOT')
+
+Then open `mini_forge.py` from Juno's Documents folder and run it.
+It reads and writes the clipboard, just as it does in Pythonista.
 
 ### On desktop
 
@@ -131,11 +143,11 @@ Both versions use the same basic development loop.
 |---|---|---|
 | Distribution | One Python file | Python package |
 | Setup | Download and run | Install |
-| Operations | 11 | 16 public, plus extensions |
+| Operations | 12 | 16 public, plus extensions |
 | File inspection | Yes | Advanced |
 | Targeted code editing | Yes | Yes |
 | Python execution | Yes | Configurable |
-| Recovery | Undo and redo | Revert, resume and rerun |
+| Recovery | Undo, redo and resume | Revert, resume and rerun |
 | File transfers | — | Copy and move |
 | Language adapters | — | Extensible |
 | Run history | Last packet | Persistent history |
@@ -166,12 +178,17 @@ Start a new conversation with the manual for the version you're using.
 | `RUN` | Execute a Python script and capture its output |
 | `UNDO` | Restore the previous recorded file changes |
 | `LAST` | Recover the previous packet |
+| `RESUME` | Carry on a failed bundle from the step that failed |
 
 Mini Forge checks Python syntax before writing files, supports
 version-pinned edits and rolls back earlier file edits when a
 mutation fails.
 
 Run `UNDO` again to redo. Run `LAST` if you lose the clipboard result.
+
+When a bundle fails, Mini Forge saves it. Your AI sends only the fix,
+ending with `RESUME`, and the work carries on without repeating the
+steps that already succeeded.
 
 ## Install Forge
 
@@ -211,6 +228,32 @@ To begin a new conversation, copy:
     FORGE boot
 
 Run `forge_entry.py` and paste the result into your AI chat.
+
+### Juno
+
+Run this in a notebook cell after reviewing the bootstrap source.
+Run it again at any time to update.
+
+[View the Juno bootstrap](bootstrap/juno.py)
+
+    import urllib.request
+
+    url = (
+        'https://raw.githubusercontent.com/'
+        'jackatttack/Forge/main/bootstrap/juno.py'
+    )
+
+    with urllib.request.urlopen(url) as response:
+        source = response.read()
+
+    exec(
+        compile(source, 'forge_bootstrap.py', 'exec'),
+        {'__name__': '__main__'},
+    )
+
+The installer creates `forge_entry.py` in Juno's Documents folder.
+Restart the Juno kernel, copy `FORGE boot`, run `forge_entry.py` and
+paste the result into your AI chat.
 
 ### Desktop
 

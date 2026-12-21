@@ -37,6 +37,7 @@
 #  BOOT   Start a session
 #  LAST   Recover a result
 #  UNDO   Undo recorded edits
+#  RESUME Carry on a failed bundle
 #
 #  STAY IN CONTROL
 #  ───────────────
@@ -46,8 +47,9 @@
 #  with your app's permissions.
 #  Review results before sharing.
 #
-#  Pythonista uses the clipboard.
-#  Desktop uses standard input.
+#  Pythonista and Juno use the
+#  clipboard. Desktop uses
+#  standard input.
 #
 #  github.com/jackatttack/Forge
 #  MIT License
@@ -66,7 +68,8 @@ Python with the host application's full permissions.
 
 ## THE LOOP
 1. Send one copyable bundle in a single fenced code block.
-2. User runs mini_forge.py (clipboard on Pythonista, stdin on desktop).
+2. User runs mini_forge.py (clipboard on Pythonista and Juno, stdin on
+   desktop).
 3. User pastes the `=== MINI FORGE ===` packet back. Ground truth is the
    packet; never claim an edit or test result without one.
 
@@ -76,7 +79,7 @@ Python with the host application's full permissions.
 - Bodies use `BEGIN_BODY`/`END_BODY` (or `BEGIN_OLD`/`END_OLD` and
   `BEGIN_NEW`/`END_NEW`) at column 0.
 
-## OPERATIONS (11)
+## OPERATIONS (12)
 - BOOT [DEPTH: 2]
     Returns this manual, runtime info, and a shallow workspace map.
 - MAP [path] [DEPTH: 3]
@@ -103,6 +106,8 @@ Python with the host application's full permissions.
 - LAST
     Run alone to recover the previous packet, including failures.
     Re-running a Mini Forge packet leaves it unchanged.
+- RESUME
+    Last op only. Carries on the saved failed bundle (see RECOVERY).
 
 ## SAFETY & GATING
 - Whole bundle is parsed and ops/directives/blocks validated before running.
@@ -111,6 +116,24 @@ Python with the host application's full permissions.
 - Failed RUN -> keeps earlier writes, stops later mutations and RUN ops.
 - Failed READ/MAP/SEARCH -> sets Status: FAILED, continues later ops.
 - IF_VERSION pins against the file's 8-char hash before its first edit.
+
+## RECOVERY
+- A bundle that fails is saved to .mini_forge_bundle.txt, and the packet's
+  Resume: line says where it will carry on. Do not resend the bundle.
+- Send only the fix, ending with RESUME. Fix the project, or fix the wrong
+  lines of the saved bundle:
+      REPLACE .mini_forge_bundle.txt
+      BEGIN_OLD
+      wrong lines
+      END_OLD
+      BEGIN_NEW
+      right lines
+      END_NEW
+
+      RESUME
+- Steps already done are not repeated and must stay unchanged in the saved
+  bundle. In the packet, fix steps are numbered F1, F2...
+- UNDO after RESUME undoes the whole bundle, including the fix.
 """
 
 import ast
@@ -129,7 +152,7 @@ import traceback
 from pathlib import Path
 
 # Editable limits & settings
-VERSION = "1.0.0-rc4"
+VERSION = "1.0.0-rc5"
 MAX_PACKET_CHARS = 40000
 MAX_RUN_CHARS = 100000
 MAX_SEARCH_HITS = 80
@@ -137,6 +160,9 @@ MAX_MAP_DEPTH = 3
 PYTHONISTA_EDITOR_SYNC = True
 UNDO_FILE = ".mini_forge_undo.json"
 LAST_FILE = ".mini_forge_last.txt"
+BUNDLE_FILE = ".mini_forge_bundle.txt"    # the last failed bundle; edit freely
+RESUME_FILE = ".mini_forge_resume.json"   # where that bundle carries on
+INTERNAL_FILES = (UNDO_FILE, LAST_FILE, RESUME_FILE)
 SKIP_DIRS = {".git", "__pycache__", ".venv", "venv"}
 MUTATIONS = {"WRITE", "REPLACE", "INSERT", "DELETE", "UNDO"}
 VALID_DIRS = {
@@ -150,6 +176,7 @@ VALID_DIRS = {
     "DELETE": {"IF_VERSION"},
     "RUN": {"ARGS"},
     "UNDO": set(),
+    "RESUME": set(),
 }
 VALID_BLOCKS = {
     "BOOT": set(),
@@ -162,6 +189,7 @@ VALID_BLOCKS = {
     "DELETE": set(),
     "RUN": set(),
     "UNDO": set(),
+    "RESUME": set(),
 }
 
 
@@ -208,6 +236,8 @@ def validate_op(op):
         raise ValueError(f"{name} requires a path argument")
     if name in {"READ", "REPLACE", "INSERT"} and "::" in arg:
         _check_target_syntax(arg)
+    if name == "RESUME" and arg:
+        raise ValueError("RESUME takes no argument")
     if "DEPTH" in dirs:
         if not dirs["DEPTH"].isdigit():
             raise ValueError(f"DEPTH must be a non-negative integer, got {dirs['DEPTH']!r}")
@@ -304,6 +334,8 @@ def parse_bundle(text):
                 raise ValueError(f"Unexpected line in {op_name}: {cur}")
         validate_op(op)
         ops.append(op)
+    if any(op["op"] == "RESUME" for op in ops[:-1]):
+        raise ValueError("RESUME must be the last operation, and used once")
     return ops
 
 
@@ -312,7 +344,7 @@ def safe_path(root, rel, for_write=False):
     if p != root and root not in p.parents:
         raise ValueError(f"Path escapes root: {rel}")
     if for_write:
-        for internal in (UNDO_FILE, LAST_FILE):
+        for internal in INTERNAL_FILES:
             if p == (root / internal).resolve():
                 raise ValueError(f"Protected file: {internal}")
     return p
@@ -390,8 +422,16 @@ def atomic_write(path, text):
         if os.path.exists(tmp_name):
             os.unlink(tmp_name)
         raise
-    if path.name not in (UNDO_FILE, LAST_FILE):
+    if path.name not in INTERNAL_FILES:
         _tab_action(path, "sync", text)
+
+
+def this_file():
+    """This script's path. A notebook cell has no __file__."""
+    start = str(globals().get("__file__") or Path.cwd() / "mini_forge.py")
+    if start.startswith("/.nofollow/"):  # added by iOS to Shortcut runs in Juno
+        start = start[len("/.nofollow"):]
+    return Path(start).resolve()
 
 
 def skip_directory(name):
@@ -458,7 +498,7 @@ def check_python(path, text):
 
 
 def evict_project_modules(root):
-    self_file = Path(__file__).resolve()
+    self_file = this_file()
     for name, mod in list(sys.modules.items()):
         mf = getattr(mod, "__file__", None)
         if not mf:
@@ -538,16 +578,152 @@ def run_bundle(bundle_text, root="."):
     return packet
 
 
+# ---- Resume ----
+# A failed bundle is saved as text the AI or user can edit. RESUME_FILE holds
+# where it carries on, a digest of the finished steps, the versions of files
+# they changed (for IF_VERSION) and the undo record they belong to.
+
+def steps_digest(ops):
+    return hashlib.sha256(json.dumps(ops, sort_keys=True).encode()).hexdigest()
+
+
+def looks_like_bundle(text):
+    """True when some line starts with an operation, so junk is not saved."""
+    return any(line.split(None, 1)[0] in VALID_DIRS
+               for line in text.splitlines() if line.strip())
+
+
+def is_repair(ops):
+    """A bundle that edits the saved bundle never replaces it."""
+    return any(op["arg"].split("::")[0].strip().lstrip("./") == BUNDLE_FILE.lstrip(".") for op in ops)
+
+
+def save_failure(root, text, state):
+    atomic_write(root / BUNDLE_FILE, text)
+    atomic_write(root / RESUME_FILE, json.dumps(state))
+
+
+def forget_failure(root):
+    for name in (BUNDLE_FILE, RESUME_FILE):
+        (root / name).unlink(missing_ok=True)
+
+
+def remember(root, text, ops, run):
+    """Save a failed run so RESUME can carry on. Returns the packet's note."""
+    step = run["next"]
+    if step is None:
+        return []
+    state = {"next": step, "done": steps_digest(ops[: step - 1]),
+             "versions": run["versions"], "undo": run["undo"]}
+    try:
+        save_failure(root, text, state)
+    except (OSError, UnicodeError) as e:
+        return [f"Resume save FAILED: {e}"]
+    where = f"RESUME carries on at step {step}"
+    if step < run["failed"]:
+        where += " because earlier edits were rolled back"
+    return [f"Resume: fix step {run['failed']} in {BUNDLE_FILE} or fix the project, "
+            f"then end that bundle with RESUME. {where}."]
+
+
+def parse_failure(error, notes=(), results=()):
+    head = "=== MINI FORGE ===\nStatus: FAILED_PARSE\n" + "".join(f"{n}\n" for n in notes) + f"Error: {error}\n"
+    if results:
+        head += "\n=== OPS ===\n" + "\n".join(results) + "\n"
+    return head
+
+
+def build_packet(status, notes, results, outputs):
+    head = "\n".join([f"=== MINI FORGE ===\nStatus: {status}"] + list(notes))
+    return assemble_packet(head + "\n\n=== OPS ===\n" + "\n".join(results) + "\n", outputs, MAX_PACKET_CHARS)
+
+
 def _run_bundle(bundle_text, root):
     try:
         ops = parse_bundle(bundle_text)
     except Exception as e:
-        return f"=== MINI FORGE ===\nStatus: FAILED_PARSE\nError: {e}\n"
+        notes = []
+        repair = BUNDLE_FILE in bundle_text or re.search(r"(?m)^RESUME\s*$", bundle_text)
+        if looks_like_bundle(bundle_text) and not repair:
+            try:
+                save_failure(root, bundle_text, {"next": 1, "done": steps_digest([]), "versions": {}, "undo": None})
+                notes.append(f"Resume: nothing ran. Fix {BUNDLE_FILE}, then end that bundle with RESUME.")
+            except (OSError, UnicodeError) as save_error:
+                notes.append(f"Resume save FAILED: {save_error}")
+        return parse_failure(e, notes)
     if not ops:
         return "=== MINI FORGE ===\nStatus: EMPTY\nNo operations in bundle.\n"
+    if ops[-1]["op"] == "RESUME":
+        return _resume(root, ops[:-1])
 
-    results, outputs, backups, start_versions, applied_muts = [], [], {}, {}, []
+    run = _execute(ops, root)
+    notes = run["notes"] + ([] if is_repair(ops) else remember(root, bundle_text, ops, run))
+    return build_packet(run["status"], notes, run["results"], run["outputs"])
+
+
+def _resume(root, fixes):
+    """Run the fixes, then the saved bundle from the step that failed."""
+    try:
+        state = json.loads((root / RESUME_FILE).read_text(encoding="utf-8"))
+        if not (root / BUNDLE_FILE).is_file():
+            raise FileNotFoundError
+    except (OSError, ValueError):
+        return "=== MINI FORGE ===\nStatus: FAILED\nNothing to resume. No operations ran.\n"
+
+    def undo_id():
+        return file_version(root / UNDO_FILE)
+
+    notes, results, outputs, edited = [], [], [], set()
+    linked = state["undo"] is not None and state["undo"] == undo_id()
+    if fixes:
+        fix = _execute(fixes, root, label="F", carry_undo=linked)
+        notes, results, outputs, edited = fix["notes"], fix["results"], fix["outputs"], fix["edited"]
+        linked = linked or fix["undo"] is not None
+        if linked and state["undo"] is not None:
+            state["undo"] = undo_id()
+            atomic_write(root / RESUME_FILE, json.dumps(state))
+        if fix["status"] != "APPLIED":
+            results.append("SKIPPED | RESUME")
+            notes.append("Resume: the fix failed, so nothing was resumed. Send the fix again, ending with RESUME.")
+            return build_packet("FAILED", notes, results, outputs)
+
+    step = state["next"]
+    try:
+        text = (root / BUNDLE_FILE).read_text(encoding="utf-8")
+        ops = parse_bundle(text)
+        if any(op["op"] == "RESUME" for op in ops):
+            raise ValueError("The saved bundle cannot contain RESUME")
+        if step > len(ops):
+            raise ValueError(f"The saved bundle has no step {step}")
+        if steps_digest(ops[: step - 1]) != state["done"]:
+            raise ValueError(f"Steps before {step} already ran and must stay unchanged in {BUNDLE_FILE}")
+    except (OSError, ValueError) as e:
+        notes.append(f"Resume: nothing was resumed. Fix {BUNDLE_FILE}, then end that bundle with RESUME.")
+        return parse_failure(e, notes, results)
+
+    # A pin still means the version before the bundle's first edit, unless the
+    # file has since been changed by something other than this bundle.
+    pins = {rel: before for rel, (before, after) in state["versions"].items()
+            if rel in edited or file_version(safe_path(root, rel)) == after}
+    run = _execute(ops, root, start=step, start_versions=pins, carry_undo=linked)
+    notes.append(f"Resumed: step {step} of {len(ops)}")
+    notes += run["notes"]
+    more = remember(root, text, ops, run)
+    if not more:
+        forget_failure(root)
+    return build_packet(run["status"], notes + more, results + run["results"], outputs + run["outputs"])
+
+
+def _execute(ops, root, start=1, label="", start_versions=None, carry_undo=False):
+    """Run ops from step `start`. Returns results plus where to resume."""
+    results, outputs, backups, applied_muts = [], [], {}, []
+    start_versions = dict(start_versions or {})
+    pinned = set(start_versions)
     mut_failed = stop_work = any_failed = False
+    failed_at = undo_saved = None
+
+    def order(idx):
+        return (0 if label else 1, idx)  # fix steps come before resumed ones
 
     def record_start(path):
         rel = path.relative_to(root).as_posix()
@@ -566,10 +742,10 @@ def _run_bundle(bundle_text, root):
         if rel not in backups:
             backups[rel] = path.read_text(encoding="utf-8") if path.exists() else None
 
-    for idx, op in enumerate(ops, 1):
+    for idx, op in enumerate(ops[start - 1:], start):
         name, arg, dirs, blocks = op["op"], op["arg"], op["dirs"], op["blocks"]
         if stop_work and (name in MUTATIONS or name == "RUN"):
-            results.append(f"{idx}. SKIPPED | {name} | {arg}")
+            results.append(f"{label}{idx}. SKIPPED | {name} | {arg}")
             continue
         try:
             out, note, prio = "", "", 3
@@ -756,56 +932,117 @@ def _run_bundle(bundle_text, root):
             suffix = f" :: {note}" if note else ""
             if name in MUTATIONS:
                 applied_muts.append(len(results))
-            results.append(f"{idx}. APPLIED | {name} | {arg}{suffix}")
+            results.append(f"{label}{idx}. APPLIED | {name} | {arg}{suffix}")
             if out:
-                hdr = f"--- {idx}. {name} {arg}" + (f" ({note})" if note else "") + " ---"
-                outputs.append((prio, idx, f"{hdr}\n{out}"))
+                hdr = f"--- {label}{idx}. {name} {arg}" + (f" ({note})" if note else "") + " ---"
+                outputs.append((prio, order(idx), f"{hdr}\n{out}"))
         except _RunError as e:
-            results.append(f"{idx}. FAILED | {name} | {arg} :: {e}")
+            results.append(f"{label}{idx}. FAILED | {name} | {arg} :: {e}")
             if e.detail:
-                outputs.append((1, idx, f"--- {idx}. {name} {arg} (FAILED) ---\n{e.detail}"))
+                outputs.append((1, order(idx), f"--- {label}{idx}. {name} {arg} (FAILED) ---\n{e.detail}"))
             any_failed = stop_work = True
+            failed_at = failed_at or idx
         except Exception as e:
-            results.append(f"{idx}. FAILED | {name} | {arg} :: {e}")
+            results.append(f"{label}{idx}. FAILED | {name} | {arg} :: {e}")
             any_failed = True
             if name in MUTATIONS:
                 mut_failed = stop_work = True
+                failed_at = failed_at or idx
             elif name == "RUN":
                 stop_work = True
+                failed_at = failed_at or idx
 
-    notes = []
+    notes, resume_at = [], failed_at
+    edited = set(backups)
     if mut_failed and backups:
         try:
             restore_backups(root, backups)
             for r_idx in applied_muts:
                 results[r_idx] = results[r_idx].replace(" APPLIED | ", " ROLLED_BACK | ", 1)
             notes.append(f"Rollback: restored {len(backups)} file(s)")
+            resume_at, edited = start, set()
         except Exception as e:
             notes.append(f"Rollback FAILED: {e}")
-            any_failed = True
-    elif backups:
+            any_failed, resume_at = True, None
+    elif set(backups) - {BUNDLE_FILE}:
         try:
+            before = {rel: content for rel, content in backups.items() if rel != BUNDLE_FILE}
+            if carry_undo:
+                earlier = json.loads((root / UNDO_FILE).read_text(encoding="utf-8"))
+                before.update({rel: entry["before"] for rel, entry in earlier.items()})
             undo_payload = {
                 rel: {"before": content, "after_hash": file_version(safe_path(root, rel))}
-                for rel, content in backups.items()
+                for rel, content in before.items()
             }
             atomic_write(root / UNDO_FILE, json.dumps(undo_payload))
+            undo_saved = file_version(root / UNDO_FILE)
         except Exception as e:
             notes.append(f"Undo save FAILED: {e}")
             any_failed = True
+    if undo_saved is None and carry_undo:
+        undo_saved = file_version(root / UNDO_FILE)
 
-    status = "FAILED" if any_failed else "APPLIED"
-    header = f"=== MINI FORGE ===\nStatus: {status}"
-    if notes:
-        header += "\n" + "\n".join(notes)
-    head_block = header + "\n\n=== OPS ===\n" + "\n".join(results) + "\n"
-    return assemble_packet(head_block, outputs, MAX_PACKET_CHARS)
+    return {
+        "status": "FAILED" if any_failed else "APPLIED",
+        "notes": notes, "results": results, "outputs": outputs,
+        "failed": failed_at, "next": resume_at, "undo": undo_saved, "edited": edited,
+        "versions": {rel: [version, file_version(safe_path(root, rel))]
+                     for rel, version in start_versions.items() if rel in edited or rel in pinned},
+    }
 
 
-def default_root():
-    here = Path(__file__).resolve()
-    in_pythonista = importlib.util.find_spec("objc_util") is not None or "Pythonista" in str(here)
-    if in_pythonista:
+# ---- Hosts ----
+
+def system_clipboard():
+    """(read, write) for the iOS clipboard, or None where there is none.
+
+    Pythonista has objc_util. Other iOS apps such as Juno reach the same
+    UIPasteboard through ctypes.
+    """
+    try:
+        from objc_util import ObjCClass
+        board = ObjCClass("UIPasteboard").generalPasteboard()
+        return (lambda: str(board.string() or "")), board.setString_
+    except ImportError:
+        pass
+    if sys.platform not in ("darwin", "ios"):
+        return None
+    try:
+        import ctypes
+        objc = ctypes.CDLL(None)
+        objc.objc_getClass.restype = objc.sel_registerName.restype = ctypes.c_void_p
+        objc.objc_getClass.argtypes = objc.sel_registerName.argtypes = [ctypes.c_char_p]
+        address = ctypes.cast(objc.objc_msgSend, ctypes.c_void_p).value
+        pasteboard = objc.objc_getClass(b"UIPasteboard")
+    except (ImportError, OSError, AttributeError):
+        return None
+    if not pasteboard:  # a Mac: no UIKit
+        return None
+
+    def send(receiver, selector, returns, *args):
+        # arm64 needs the exact function type for every call.
+        call = ctypes.CFUNCTYPE(returns, ctypes.c_void_p, ctypes.c_void_p, *(kind for kind, _ in args))
+        return call(address)(receiver, objc.sel_registerName(selector), *(value for _, value in args))
+
+    def board():
+        return send(pasteboard, b"generalPasteboard", ctypes.c_void_p)
+
+    def read():
+        text = send(board(), b"string", ctypes.c_void_p)
+        return send(text, b"UTF8String", ctypes.c_char_p).decode("utf-8") if text else ""
+
+    def write(text):
+        value = send(objc.objc_getClass(b"NSString"), b"stringWithUTF8String:", ctypes.c_void_p,
+                     (ctypes.c_char_p, text.encode("utf-8")))
+        send(board(), b"setString:", None, (ctypes.c_void_p, value))
+
+    return read, write
+
+
+def default_root(on_ios=False):
+    """The app's Documents folder on iOS, otherwise this file's folder."""
+    here = this_file()
+    if on_ios or importlib.util.find_spec("objc_util") is not None or "Pythonista" in str(here):
         for p in here.parents:
             if p.name == "Documents":
                 return p
@@ -813,15 +1050,15 @@ def default_root():
 
 
 def main():
-    root = default_root()
-    try:
-        from objc_util import ObjCClass
-        pb = ObjCClass("UIPasteboard").generalPasteboard()
-        packet = run_bundle(str(pb.string() or ""), root=root)
-        pb.setString_(packet)
-        print(packet)
-    except ImportError:
+    clipboard = system_clipboard()
+    root = default_root(on_ios=clipboard is not None)
+    if clipboard is None:
         print(run_bundle(sys.stdin.read(), root=root))
+        return
+    read, write = clipboard
+    packet = run_bundle(read(), root=root)
+    write(packet)
+    print(packet)
 
 
 if __name__ == "__main__":
