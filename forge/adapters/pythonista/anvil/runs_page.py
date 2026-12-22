@@ -4,8 +4,8 @@ Role: present · Part of: anvil/runs · Pure
 
 Pure: build_runs(summaries, current) turns history.recent() into a
 cards.Page. A tap on a card, or on its dot in the strip, hands back ('history', stamp); Refresh hands
-back ('runs_refresh',); ◀ Back to run hands back ('history_close',). The
-run Anvil is showing is outlined.
+back ('runs_refresh',). Run is its own tab, so there is no Back button. The
+run Anvil is showing is outlined. Ops show as chips in their Dusk colours.
 """
 from editorkit.web import cards
 
@@ -23,7 +23,9 @@ NO_BUNDLE_COLOUR = 'var(--muted)'
 UNDO_WORD = 'Undo'                 # a clean run of only REVERTs (history.summary)
 UNDO_COLOUR = '#A78BFA'            # soft violet: not new work, not a failure
 REFRESH = ('runs_refresh',)
-BACK_TO_RUN = ('history_close',)
+BACK_TO_RUN = ('history_close',)   # still understood by landing.py; no button sends it now
+VERDICT_MARKS = {'Clean': '✓', 'Partial': '!', 'Failed': '✕', 'Undo': '⟲', 'No bundle': '·'}
+CARD_FONT = '-apple-system,system-ui,sans-serif'
 
 
 def counts_words(counts):
@@ -72,40 +74,59 @@ def history_strip(page, summaries, current=None):
     return '<div style="display:flex;gap:3px;margin:8px 0 12px">%s</div>' % ''.join(dots)
 
 
+def name_counts(names):
+    """[(name, count)] in first-seen order: REPLACE REPLACE RUN -> REPLACE ×2, RUN."""
+    order, counts = [], {}
+    for name in names:
+        if name not in counts:
+            order.append(name)
+        counts[name] = counts.get(name, 0) + 1
+    return [(name, counts[name]) for name in order]
+
+
 def run_card(page, summary, is_current):
     word, colour = verdict(summary)
     names = summary['op_names']
-    ops = '%s · %s' % (run_page.plural(len(names), 'op'), counts_words(summary['counts']) or 'none')
-    if names:
-        ops += ' · ' + ' '.join(names[:OP_NAMES_SHOWN]) + (' …' if len(names) > OP_NAMES_SHOWN else '')
+    facts = '%s · %s' % (run_page.plural(len(names), 'op'),
+                         counts_words(summary['counts']) or 'none')
+    grouped = name_counts(names)
+    chips = ''.join(run_page.op_chip(name, count) for name, count in grouped[:OP_NAMES_SHOWN])
+    if len(grouped) > OP_NAMES_SHOWN:
+        chips += ('<span style="color:var(--muted);font-size:12px"> +%d</span>'
+                  % (len(grouped) - OP_NAMES_SHOWN))
     changed = ''
     if summary['changed']:
         shown = summary['changed'][:CHANGED_SHOWN]
         more = len(summary['changed']) - len(shown)
-        changed = ('<div style="font-family:Menlo,monospace;font-size:12px;margin-top:4px;'
-                   'color:var(--text)">%s%s</div>'
+        changed = ('<div style="font-family:Menlo,monospace;font-size:12px;margin-top:8px;'
+                   'line-height:1.5;color:var(--text);opacity:.85">%s%s</div>'
                    % ('<br>'.join(escape(path) for path in shown),
                       '<br>+%d more' % more if more > 0 else ''))
-    style = ('padding:10px 12px;margin:8px 0;border-radius:10px;background:var(--wash);'
-             'box-shadow:inset 3px 0 0 %s;%s'
-             % (colour, 'outline:1.5px solid var(--accent);' if is_current else ''))
+    badge = ('<span style="display:inline-flex;align-items:center;justify-content:center;'
+             'width:22px;height:22px;border-radius:50%%;background:%s;color:#16131f;'
+             'font:700 13px %s">%s</span>'
+             % (colour, CARD_FONT, escape(VERDICT_MARKS.get(word, ''))))
+    style = ('padding:12px 14px;margin:10px 0;border-radius:14px;background:var(--wash);'
+             'font-family:%s;box-shadow:inset 4px 0 0 %s;%s'
+             % (CARD_FONT, colour,
+                'outline:2px solid var(--accent);outline-offset:-2px;' if is_current else ''))
     return ('<div%s style="%s">'
-            '<div style="display:flex;justify-content:space-between;gap:8px">'
-            '<b style="color:%s">%s</b><span style="color:var(--muted)">%s</span></div>'
-            '<div style="color:var(--muted);font-size:13px;margin-top:3px">%s</div>%s</div>'
-            % (page.go(run_page.history_item(summary['stamp'])), style, colour,
-               escape(word), escape(summary['when']),
-               escape(ops), changed))
+            '<div style="display:flex;align-items:center;gap:8px">%s'
+            '<b style="font:600 16px %s;color:%s">%s</b>'
+            '<span style="margin-left:auto;color:var(--muted);font-size:13px">%s</span></div>'
+            '<div style="color:var(--muted);font-size:13px;margin-top:6px">%s</div>'
+            '<div>%s</div>%s</div>'
+            % (page.go(run_page.history_item(summary['stamp'])), style, badge,
+               CARD_FONT, colour, escape(word), escape(summary['when']),
+               escape(facts), chips, changed))
 
 
 def build_runs(summaries, current=None):
     page = cards.Page()
     page.parts.append('<div class="av-page">')
     run_page.section_label(page, 'RECENT RUNS', tally_words(summaries) or '%d shown' % len(summaries))
-    back = ('<div class="av-button"%s>◀ Back to run</div>' % page.go(BACK_TO_RUN)
-            if current else '')
-    page.parts.append('<div class="av-buttons">%s<div class="av-button"%s>↻ Refresh</div></div>'
-                      % (back, page.go(REFRESH)))
+    page.parts.append('<div class="av-toolbar">%s</div>'
+                      % run_page.tool_html(page, '↻ Refresh', REFRESH, ''))
     if not summaries:
         page.parts.append('<div style="color:var(--muted)">No stored runs yet.</div>')
     else:

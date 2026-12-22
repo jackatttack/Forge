@@ -213,6 +213,8 @@ def toolbox_lessons(workspace):
     paths relative to workspace; [] when they are not installed."""
     import os
     folder = os.path.join(workspace or '', 'Toolbox', 'lessons')
+    if not os.path.isdir(folder):       # the Toolbox moved aside (other/Toolbox)
+        folder = os.path.join(workspace or '', 'other', 'Toolbox', 'lessons')
     try:
         names = sorted(name for name in os.listdir(folder) if name.endswith('.py'))
     except OSError:

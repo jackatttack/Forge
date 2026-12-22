@@ -12,3 +12,8 @@ and these two files into Documents.
 Run forge_entry.py with a bundle on the clipboard, by hand or from a
 Shortcut. The packet comes back on the clipboard, and App: juno shows in
 every packet.
+
+With editorkit installed, a finished run opens in Anvil, in a window over
+Juno (forge/adapters/juno/run_view.py). The script waits until you close it.
+Set SHOW_ANVIL = False in forge_entry.py to turn that off, or "presenter":
+"builtin" in .forge/forge.json.

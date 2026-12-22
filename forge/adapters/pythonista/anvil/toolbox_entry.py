@@ -13,7 +13,10 @@ Nothing is written when the Toolbox is not installed.
 import json
 import os
 
-TOOLBOX = os.path.expanduser('~/Documents/Toolbox')
+try:
+    from editorkit_toolbox.place import TOOLBOX_HOME as TOOLBOX
+except Exception:                       # an older Toolbox without place.py
+    TOOLBOX = os.path.expanduser('~/Documents/Toolbox')
 MANIFEST = os.path.join(TOOLBOX, 'tools', 'forge.json')
 PACKAGE = __name__.rsplit('.', 1)[0]     # 'anvil' or 'forge.adapters.pythonista.anvil'
 

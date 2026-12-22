@@ -192,68 +192,43 @@ steps that already succeeded.
 
 ## Install Forge
 
-### Pythonista
+### Pythonista and Juno (iPhone or iPad)
 
-Create a temporary Python script and run the following after
-reviewing the bootstrap source.
-
-[View the Pythonista bootstrap](bootstrap/pythonista.py)
+**One script for both apps.** Make a new script, paste this in and run it.
+Run it again any time to update.
 
     import urllib.request
+    url = ('https://raw.githubusercontent.com/'
+           'jackatttack/Forge/main/bootstrap/start.py')
+    source = urllib.request.urlopen(url).read()
+    exec(compile(source, 'start.py', 'exec'), {'__name__': '__main__'})
 
-    url = (
-        'https://raw.githubusercontent.com/'
-        'jackatttack/Forge/main/bootstrap/pythonista.py'
-    )
+It installs Forge and [editorkit](https://github.com/jackatttack/editorkit),
+so every run opens in **Anvil**: what changed, what failed, previews of
+documents and pictures, and any questions your assistant asked. Your answers
+go back with the packet.
 
-    with urllib.request.urlopen(url) as response:
-        source = response.read()
-
-    exec(
-        compile(source, 'forge_bootstrap.py', 'exec'),
-        {
-            '__name__': '__main__',
-            '__file__': 'forge_bootstrap.py',
-        },
-    )
-
-The installer creates `forge_entry.py` in your Pythonista Documents
-folder.
-
-The optional editorkit installation provides Anvil, an interactive
-run view with help, starting bundles and a guided tour.
-
-To begin a new conversation, copy:
+Restart the app, then copy this and run Forge:
 
     FORGE boot
 
-Run `forge_entry.py` and paste the result into your AI chat.
+Paste the result into your AI chat.
 
-### Juno
+**To run Forge**, copy a bundle, then:
 
-Run this in a notebook cell after reviewing the bootstrap source.
-Run it again at any time to update.
+- in Pythonista, tap **Forge** in the wrench menu, or run `forge_entry.py`
+- in Juno, run `forge_entry.py`, and close Anvil with ✕ when you are done
 
-[View the Juno bootstrap](bootstrap/juno.py)
+Read the source first if you like:
+[start.py](bootstrap/start.py) picks
+[pythonista.py](bootstrap/pythonista.py) or [juno.py](bootstrap/juno.py).
+Running one of those two yourself asks before installing editorkit. Forge
+works without it.
 
-    import urllib.request
-
-    url = (
-        'https://raw.githubusercontent.com/'
-        'jackatttack/Forge/main/bootstrap/juno.py'
-    )
-
-    with urllib.request.urlopen(url) as response:
-        source = response.read()
-
-    exec(
-        compile(source, 'forge_bootstrap.py', 'exec'),
-        {'__name__': '__main__'},
-    )
-
-The installer creates `forge_entry.py` in Juno's Documents folder.
-Restart the Juno kernel, copy `FORGE boot`, run `forge_entry.py` and
-paste the result into your AI chat.
+**Anvil in Juno is experimental.** It works by floating windows over the app,
+which Juno was not designed for, so a Juno update could break it. If a window
+ever causes trouble, set `SHOW_ANVIL = False` in `forge_entry.py`. Forge
+itself does not depend on it.
 
 ### Desktop
 

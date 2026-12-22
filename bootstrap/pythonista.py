@@ -28,7 +28,8 @@ REPOSITORY = 'jackatttack/Forge'
 REF = 'main'
 
 
-def main():
+def main(editorkit='ask'):
+    """editorkit: 'ask', or 'yes' to install it without asking."""
     installer_url = (
         'https://raw.githubusercontent.com/'
         + REPOSITORY
@@ -116,7 +117,7 @@ def main():
         'Portable Forge bootstrap complete.'
     )
 
-    offer_editorkit()
+    offer_editorkit(editorkit)
 
 
 EDITORKIT_INSTALLER = (
@@ -124,7 +125,7 @@ EDITORKIT_INSTALLER = (
 )
 
 
-def offer_editorkit():
+def offer_editorkit(choice='ask'):
     """Offer editorkit once Forge is installed. With it, Forge's runs land
     in Anvil (a run view with Help, starting bundles and a tour); without
     it, Forge shows its built-in landing. Enter alone means yes. Already
@@ -132,7 +133,7 @@ def offer_editorkit():
     install; it says how to install editorkit by hand."""
     import importlib.util
 
-    if importlib.util.find_spec('editorkit') is not None:
+    if choice != 'yes' and importlib.util.find_spec('editorkit') is not None:
         print('editorkit is already installed: runs land in Anvil.')
         return
 
@@ -140,7 +141,8 @@ def offer_editorkit():
     print('Forge works on its own. With editorkit, runs land in Anvil:')
     print('a run view with Help, starting bundles and a guided tour.')
     try:
-        answer = input('Install editorkit too? [Y/n] ').strip().lower()
+        answer = ('y' if choice == 'yes'
+                  else input('Install editorkit too? [Y/n] ').strip().lower())
     except (EOFError, KeyboardInterrupt):
         answer = 'n'
     if answer not in ('', 'y', 'yes'):

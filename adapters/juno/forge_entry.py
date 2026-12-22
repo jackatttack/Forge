@@ -8,6 +8,7 @@ Role: run · Part of: forge/adapters/juno · Entry
 2. Run forge_entry.py from Juno's Documents folder (a Shortcut can do it).
 3. Forge runs against Documents; its state lives in Documents/.forge.
 4. The packet is copied back to the clipboard.
+5. With editorkit installed, the run opens in Anvil. Close it to finish.
 
 Juno has no clipboard module, so juno_clipboard.py, installed next to this
 file, reaches iOS UIPasteboard through ctypes.
@@ -19,6 +20,7 @@ import traceback
 
 MODE = "dev"
 STORE_RUN = True
+SHOW_ANVIL = True       # False: only the packet, no window
 
 
 def documents_folder():
@@ -65,6 +67,15 @@ def set_clipboard(text):
         return False
 
 
+def show_in_anvil(run):
+    """Presentation only: never raises, and the packet is already copied."""
+    try:
+        from forge.adapters.juno import run_view
+        run_view.show(run, PROJECT_ROOT, FORGE_HOME)
+    except Exception:
+        print("Anvil did not open.\n" + traceback.format_exc(limit=3))
+
+
 def main():
     print("=== FORGE CLIPBOARD BRIDGE (Juno) ===")
     print("Project root:", PROJECT_ROOT)
@@ -82,6 +93,7 @@ def main():
         print(message)
         return
 
+    finished = []
     try:
         # ops/ exists so FORGE config does not warn about a missing ops root.
         os.makedirs(os.path.join(FORGE_HOME, "ops"), exist_ok=True)
@@ -93,6 +105,7 @@ def main():
             store=STORE_RUN,
         )
         packet = forge.render_standard(run)
+        finished.append(run)
     except Exception:
         packet = "=== FORGE BRIDGE ERROR ===\n\n" + traceback.format_exc()
 
@@ -101,6 +114,9 @@ def main():
     else:
         print(packet)
         print("Juno could not update the clipboard.")
+
+    if finished and SHOW_ANVIL:
+        show_in_anvil(finished[0])
 
 
 if __name__ == "__main__":

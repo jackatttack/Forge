@@ -26,6 +26,7 @@ Examples:
 """
 
 import argparse
+import json
 import os
 import shutil
 import site
@@ -618,6 +619,88 @@ def install_juno_adapter(
         exist_ok=True,
     )
     return installed
+
+
+# ---- Extras for iOS: the wrench menu and the EDITOR op ----------------------
+
+EDITOR_OP_MARKER = 'portable-forge-editor-op'
+WRENCH_SETTING = 'EditorActionInfos'
+WRENCH_ENTRY = {
+    'scriptName': 'forge_entry.py',
+    'title': 'Forge',
+    'iconName': 'Primaries_Wrench',
+    'iconColor': 'E91E63',
+}
+
+
+def plan_wrench_menu(entries, entry=None):
+    """The wrench menu with Forge in it. An entry that already runs the
+    launcher is left as it is, so your own title and icon stay."""
+    entry = dict(entry or WRENCH_ENTRY)
+    entries = [dict(existing) for existing in entries]
+    if any(str(existing.get('scriptName', '')).lstrip('/') == entry['scriptName']
+           for existing in entries):
+        return entries
+    return entries + [entry]
+
+
+def add_to_wrench_menu():
+    """Put Forge in Pythonista's wrench menu. Returns what happened, in words;
+    a failure here never fails the install."""
+    try:
+        from objc_util import ObjCClass, ns
+
+        defaults = ObjCClass('NSUserDefaults').standardUserDefaults()
+        stored = defaults.objectForKey_(WRENCH_SETTING)
+        entries = []
+        for index in range(stored.count() if stored is not None else 0):
+            item = stored.objectAtIndex_(index)
+            entries.append(dict(
+                (str(key), str(item.objectForKey_(key))) for key in item.allKeys()
+            ))
+        planned = plan_wrench_menu(entries)
+        if planned == entries:
+            return 'already there'
+        defaults.setObject_forKey_(ns(planned), WRENCH_SETTING)
+        defaults.synchronize()
+        return 'added'
+    except Exception as exc:
+        return 'not added (%s)' % exc
+
+
+def ops_root_for(forge_home):
+    """Where this Forge home loads your own ops from: forge.json's
+    paths.ops_root when set, else <forge home>/ops."""
+    default = os.path.join(forge_home, 'ops')
+    try:
+        with open(os.path.join(forge_home, 'forge.json'), encoding='utf-8') as handle:
+            configured = (json.load(handle).get('paths') or {}).get('ops_root')
+    except (OSError, ValueError, AttributeError):
+        return default
+    if not configured:
+        return default
+    return os.path.join(forge_home, os.path.expanduser(str(configured)))
+
+
+def install_editor_op(source_root, forge_home):
+    """Copy the EDITOR op (questions, previews and checks in Anvil) into the
+    folder Forge loads ops from. An EDITOR op of your own is never touched.
+    Returns what happened, in words."""
+    source = adapter_source(source_root, 'ios', os.path.join('ops', 'editor'))
+    if not os.path.isdir(source):
+        return 'not in this download'
+    target = os.path.join(ops_root_for(forge_home), 'editor')
+    existing = os.path.join(target, 'op.py')
+    if os.path.isfile(existing) and EDITOR_OP_MARKER not in _read_text(existing):
+        return 'kept your own'
+    os.makedirs(target, exist_ok=True)
+    for name in sorted(os.listdir(source)):
+        path = os.path.join(source, name)
+        if os.path.isfile(path):
+            temporary = os.path.join(target, name + '.portable-forge-new')
+            shutil.copyfile(path, temporary)
+            os.replace(temporary, os.path.join(target, name))
+    return 'installed'
 
 
 def default_target():
@@ -1554,10 +1637,24 @@ def main(argv=None):
                 force=args.force,
             )
 
+        extras = []
+
+        if pythonista or juno_documents:
+            extras.append((
+                'EDITOR op',
+                install_editor_op(source_root, installed['forge_home']),
+            ))
+
+        if pythonista:
+            extras.append(('Wrench menu', add_to_wrench_menu()))
+
         print('')
         print(
             'Portable Forge installed.'
         )
+
+        for name, words in extras:
+            print(name + ':', words)
 
         print(
             'site-packages:',

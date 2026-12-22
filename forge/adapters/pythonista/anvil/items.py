@@ -25,7 +25,7 @@ RUNS_FOLDER = os.path.expanduser('~/.forge/artifacts/runs')
 ANSWERS_FILE = 'anvil.json'
 ANSWERABLE = ('ask', 'pick', 'scale', 'check')   # kinds that go into the reply as answers
 CHECK_COULDNT = 'couldnt_test'       # a CHECK's third state, beside done (True) and not done
-NEEDS_CLEAN_RUN = ('open', 'check', 'ask', 'pick', 'scale')  # kinds held when the run was not clean:
+NEEDS_CLEAN_RUN = ('open', 'check', 'ask', 'pick', 'scale', 'preview')  # held on an unclean run
                                             # a device question about work that did not land is moot
 
 
@@ -65,6 +65,37 @@ def answerable(items):
             if item.get('kind') in ANSWERABLE and not item.get('skipped')]
 
 
+# --- ASK answers: a choice, typed words, or both ----------------------------
+# A stored ASK value is an option, typed words (older runs), or
+# {'choice': option or None, 'typed': words} when both are given.
+
+def ask_parts(item, value):
+    """(choice, typed) for an ASK's stored value; None and '' when unset."""
+    options = list(item.get('options') or [])
+    if isinstance(value, dict):
+        return value.get('choice') or None, str(value.get('typed') or '')
+    if not value:
+        return None, ''
+    if value in options:
+        return value, ''
+    return None, str(value)
+
+
+def ask_value(choice, typed):
+    """The value to store for a choice and typed words: the plain option
+    when nothing is typed, else both."""
+    typed = str(typed or '').strip()
+    if not typed:
+        return choice
+    return {'choice': choice, 'typed': typed}
+
+
+def ask_words(item, value):
+    """'no', 'typed: words' or 'no · typed: words' for the reply."""
+    choice, typed = ask_parts(item, value)
+    return ' · '.join(part for part in (choice, typed and 'typed: ' + typed) if part)
+
+
 def is_answered(item, answers):
     """A CHECK is answered when done or couldn't-test, a SCALE by any number
     (0 included), a PICK by one choice or more, an ASK by any answer."""
@@ -74,6 +105,9 @@ def is_answered(item, answers):
         return value is True or value == CHECK_COULDNT
     if kind == 'scale':
         return isinstance(value, (int, float)) and not isinstance(value, bool)
+    if kind == 'ask':
+        choice, typed = ask_parts(item, value)
+        return bool(choice or typed)
     return bool(value)
 
 
@@ -131,16 +165,61 @@ def with_notes(answers, text):
     return answers
 
 
+# --- Cards added from the Board --------------------------------------------
+
+BOARD_KEY = 'board'          # Board cards added to a run's reply, beside its answers
+
+
+def briefs_line(project_ids):
+    """'Briefs: PROJECTS brief a · PROJECTS brief b' (the Board and the reply)."""
+    return 'Briefs: ' + ' · '.join('PROJECTS brief %s' % project for project in project_ids)
+
+
+def board_of(answers):
+    """The Board lines added to this run's reply, or []."""
+    return list(((answers or {}).get(BOARD_KEY) or {}).get('value') or [])
+
+
+def board_projects(answers):
+    return list(((answers or {}).get(BOARD_KEY) or {}).get('projects') or [])
+
+
+def with_board(answers, lines, projects):
+    """answers with lines (board.picked_lines) added under BOARD, each kept
+    once, in order; projects are the ones to brief."""
+    answers = dict(answers or {})
+    kept, briefs = board_of(answers), board_projects(answers)
+    kept += [line for line in lines if line not in kept]
+    briefs += [project for project in projects if project not in briefs]
+    if kept:
+        answers[BOARD_KEY] = {'value': kept, 'projects': briefs}
+    return answers
+
+
+def clear_board(answers):
+    answers = dict(answers or {})
+    answers.pop(BOARD_KEY, None)
+    return answers
+
+
+def has_reply(items, answers):
+    """True when there is anything to send back: questions, notes or cards."""
+    return bool((answerable(items) if items else [])
+                or notes_of(answers) or board_of(answers))
+
+
 def reply_text(stamp, items, answers):
     """The REPLY block appended to the packet by Copy packet with reply:
-    each item's answer, then the notes."""
+    each item's answer, then cards added from the Board, then the notes."""
     lines = ['=== REPLY ===', 'Run: %s' % stamp]
     for item in items:
         kind, number = item.get('kind'), item['number']
         value = ((answers or {}).get(str(number)) or {}).get('value')
         if kind in ('ask', 'pick', 'scale'):
             if item.get('skipped'):
-                outcome = 'held (the run was not clean)'
+                outcome = ('held (attachment unavailable)'
+                           if item.get('attachment') and item.get('missing')
+                           else 'held (the run was not clean)')
             elif not is_answered(item, answers):
                 outcome = 'not answered'
             elif kind == 'pick':
@@ -148,7 +227,7 @@ def reply_text(stamp, items, answers):
             elif kind == 'scale':
                 outcome = '%g/10' % value
             else:
-                outcome = value
+                outcome = ask_words(item, value)
             lines.append('%d. %s %s -> %s' % (number, kind.upper(), item['text'], outcome))
         elif kind == 'check':
             if item.get('skipped'):
@@ -163,6 +242,12 @@ def reply_text(stamp, items, answers):
         elif kind == 'open' and item.get('skipped'):
             reason = 'file not found' if item.get('missing') else 'the run was not clean'
             lines.append('%d. OPEN %s -> not opened (%s)' % (number, item['path'], reason))
+    picked = board_of(answers)
+    if picked:
+        lines += ['BOARD'] + picked
+        projects = board_projects(answers)
+        if projects:
+            lines.append(briefs_line(projects))
     notes = notes_of(answers)
     if notes:
         lines += ['NOTES', notes]

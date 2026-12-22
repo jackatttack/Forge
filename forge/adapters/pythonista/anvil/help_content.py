@@ -142,7 +142,7 @@ END_NEW
 RUN scratch/forge_tour/greet.py
 """},
     {'title': '5 · Undo a whole run',
-     'words': ('Open the Runs tab, tap the run from step 3, then ⟲ Revert this run. This bundle lists '
+     'words': ('Open the Runs tab, tap the run from step 3, then ⟲ Revert. This bundle lists '
                'recent runs, so you can see their stamps too.'),
      'bundle': 'ENV: pythonista\nFORGE runs\n'},
     {'title': '6 · Tidy up',
@@ -266,7 +266,7 @@ Paste the packet back either way: the model needs it to choose the fix.
      'text': """
 Every run that changed files can be undone.
 
-- A whole run: ⟲ Revert this run on its page, or REVERT with its stamp.
+- A whole run: ⟲ Revert on its page, or REVERT with its stamp.
 - One op: 🔍 Show me on the op, then ⟲ Undo; or REVERT with OP and the op's number.
 - Redo: an undo is a run of its own, so reverting the undo puts the change back.
 

@@ -63,3 +63,8 @@ adapter (forge_entry.py and juno_clipboard.py) into Documents. It tracks
 jackatttack/Forge main, like the PythonIDE bootstrap.
 
 Restart the Juno kernel after installing or updating.
+
+## start.py
+
+One entry for Pythonista and Juno: it finds the app, runs that app's
+bootstrap and installs editorkit too. The README points here.

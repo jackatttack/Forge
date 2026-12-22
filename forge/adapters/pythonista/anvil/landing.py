@@ -19,6 +19,9 @@ it, and ◀ ▶ on the run page step through them too. Toolbox (toolbox_page.py)
 is the second tab when editorkit's Toolbox is installed: your tools in your
 hub order, and recent scripts.
 
+Board (board.py, board_page.py) is the third tab: everything open across
+projects as cards to tick, then copy for the chat or add to the run's reply.
+
 What the bundle asked for (items) shows as Waiting for you. Answers are
 saved beside the run as soon as they are given. A single OPEN opens its
 file a moment after the landing shows, as EDITOR's quick open always has.
@@ -45,8 +48,12 @@ from editorkit.web import tiles
 
 from . import items as run_items
 from . import page as run_page
+from . import workstation
+from . import visual_output
 from . import projects as project_data
 from . import projects_page
+from . import board as board_data
+from . import board_page
 from . import history as run_history
 from . import help_content
 from . import help_data
@@ -62,8 +69,8 @@ from . import toolbox_page
 # --- Settings ---------------------------------------------------------------
 NO_BUNDLE_NOTE = 'No bundle on the clipboard, so here is the Toolbox. The run is kept in 🕘.'
 
-TITLE = 'Forge'
-EMOJI = '🔨'
+TITLE = 'Anvil'
+EMOJI = '⚒️'
 WINDOW_KEY = 'anvil'
 FIRST_SIZE = (360, 520)
 GONE_PLACES = ('hidden', 'closed')       # Window.place values with nothing on screen
@@ -72,6 +79,7 @@ ARRIVAL_SECONDS = 1.0                    # then the page is redrawn without its 
 
 HISTORY_ICON = '🕘'
 HELP_BACK_ICON = '◀'
+HELP_ICON = '?'
 
 TYPING_CANCEL_ICON = '↩'
 AUTOSAVE_SECONDS = 2.0                   # notes are saved this often while typing
@@ -133,6 +141,13 @@ class Landing(object):
         self.typing = None               # (TextBox, on_done) while a text sheet is open
         self.live = None                 # Forge's LiveRun while a run is going
         self.live_version = None         # the LiveRun version last drawn
+        self.board_tile = None           # the Board tab's tile
+        self.board_cards = []            # board.load_board() cards
+        self.board_chosen = []           # keys of ticked cards, in tap order
+        self.board_query = ''            # the Board's search words; '' shows everything
+        self.board_removing = None       # the card whose 🗑 was tapped once
+        self.board_parked_open = False   # the parked group is open
+        self.board_open = set()          # projects unfolded on the Board
 
     # Showing a run
     def show_run(self, model, items=()):
@@ -154,6 +169,7 @@ class Landing(object):
         self.plan_auto_open()
         self.refresh_projects()
         self.refresh_runs()
+        self.refresh_board()
         # No bundle on the clipboard (Forge run to get to the Toolbox): open
         # on the Toolbox tab with a note, not on a failure.
         no_bundle = self.toolbox_board is not None and run_history.is_no_bundle(model.stamp)
@@ -171,6 +187,13 @@ class Landing(object):
         """A run has started: show its live page, filled in from live
         (Forge's LiveRun, plain data behind a lock) on the window's clock,
         until show_run replaces it with the finished run."""
+        self.close_workstation_reply()
+        output = getattr(self, 'visual_output', None)
+        if output is not None:
+            try:
+                output.begin()
+            except Exception as error:
+                print('Anvil visual output reset:', error)
         self.live = live
         self.live_version = None
         self.showing_history = False
@@ -231,31 +254,47 @@ class Landing(object):
             self.window.minimise()
 
     def build_window(self):
-        """Anvil's window: Run, Runs, Toolbox (when editorkit's Toolbox is
-        installed) and Help. Aliases live in ⚙️ Anvil settings, a window of
-        their own (open_settings); Projects is not part of Anvil any more."""
+        """Anvil's window: Run and Runs. Forge help opens in a window of its
+        own when a help link is tapped (open_help_window); Aliases live in
+        ⚙️ Anvil settings (open_settings). Smithy is the way to other tools."""
         self.window = ek.Window(TITLE, emoji=EMOJI, key=WINDOW_KEY, size=FIRST_SIZE)
+        workstation.paint(self.window)
+        self._folio_reader = None
+        self._reply_tile = None
+        self.visual_output = None
+        try:
+            self.visual_output = visual_output.VisualOutput(self)
+            if self.live is not None:
+                self.visual_output.begin()
+        except Exception as error:
+            print('Anvil visual output disabled:', error)
         self.board = tiles.Cards(self.window, on_pick=self.picked, zoom_key=WINDOW_KEY,
                                  extra_css=run_page.tile_css())
+        self.board.page_margin = 0
+        if hasattr(self.board, 'on_field'):
+            self.board.on_field(self.field_committed)
         self.window.add_page('Run', self.board)
         self.runs_board = tiles.Cards(self.window, on_pick=self.picked,
                                       zoom_key=WINDOW_KEY + '-runs',
                                       extra_css=run_page.tile_css())
+        self.runs_board.page_margin = 0
         self.window.add_page('Runs', self.runs_board)
-        if toolbox_page.available():
-            self.toolbox_board = tiles.Cards(self.window, on_pick=self.toolbox_picked,
-                                             zoom_key=WINDOW_KEY + '-toolbox',
-                                             extra_css=toolbox_page.css())
-            self.window.add_page('Toolbox', self.toolbox_board)
-        self.help_board = tiles.Cards(self.window, on_pick=self.picked,
-                                      zoom_key=WINDOW_KEY + '-help',
-                                      extra_css=run_page.tile_css() + help_page.CSS)
-        self.window.add_page('Help', self.help_board)
+        self.board_tile = tiles.Cards(self.window, on_pick=self.picked,
+                                      zoom_key=WINDOW_KEY + '-board',
+                                      extra_css=run_page.tile_css() + board_page.CSS)
+        self.board_tile.page_margin = 0
+        self.window.add_page('Board', self.board_tile)
         try:
             self.window.set_page('Run')
         except Exception:
             pass
 
+        try:
+            from smithy import links as smithy_links
+            smithy_links.add_home_button(self.window)
+        except Exception:
+            # No workspace home to link to: Forge's own help goes here instead.
+            self.window.add_button(HELP_ICON, self.open_help, name='help')
         self.window.add_button(SETTINGS_ICON, self.open_settings, name='settings')
         self.opener = ek.Opener(self.window)
         self.window.every(self.tick)
@@ -278,12 +317,28 @@ class Landing(object):
             return
         if self.model is None:
             return
-        show_page(self.board, run_page.build_page(self.model, self.unfolded,
-                                                  arriving=self.arriving,
-                                                  items=self.items, answers=self.answers,
-                                                  history=self.history_around()),
-                  keep_scroll)
+        output = getattr(self, 'visual_output', None)
+        live_windows = ()
+        if output is not None:
+            try:
+                output.discover(self.model.stamp)
+                live_windows = output.run_windows
+            except Exception as error:
+                print('Anvil window discovery:', error)
+        page = run_page.build_page(
+            self.model, self.unfolded,
+            arriving=self.arriving,
+            items=self.items, answers=self.answers,
+            history=self.history_around(),
+            live_windows=live_windows)
+        show_page(self.board, page, keep_scroll)
         self.arriving = False
+        if output is not None:
+            try:
+                output.prepare()
+                output.replay(self.board)
+            except Exception as error:
+                print('Anvil inline previews:', error)
 
     def show_history_button(self):
         """Runs is a tab now (2026-12-02): there is no 🕘 button to light."""
@@ -339,11 +394,164 @@ class Landing(object):
         self.open_file(item['path'], item.get('target_line'))
 
     # Taps
+    def open_workstation_folio(self, path=None):
+        """Keep file preview failures separate from the Forge landing."""
+        try:
+            reader = workstation.open_folio(self, path)
+            if self.window.place == 'console':
+                if reader.window.can_use_console():
+                    if hasattr(reader.window, 'when_still'):
+                        reader.window.when_still(
+                            lambda window: window.to_console())
+                    else:
+                        reader.window.to_console()
+        except Exception as error:
+            print('Anvil Folio:', repr(error))
+            say('Folio: %s' % error)
+
+    def show_workstation_reply(self):
+        """Edit the current run's actual answers in a dedicated sheet."""
+        if self.model is None:
+            return
+        try:
+            tile = tiles.Cards(
+                self.window, on_pick=self.reply_picked,
+                extra_css=run_page.tile_css())
+            tile.page_margin = 0
+            self._reply_stamp = self.model.stamp
+            self._reply_raw = False
+            self._reply_unfolded = set()
+            self._reply_tile = tile
+            stamp = self._reply_stamp
+
+            def committed(key, text, how):
+                if (self._reply_tile is tile
+                        and self.model is not None
+                        and self.model.stamp == stamp):
+                    self.reply_field(key, text, how)
+
+            tile.on_field(committed)
+            self.draw_workstation_reply(keep_scroll=False)
+            self.window.show_sheet(tile)
+        except Exception as error:
+            self._reply_tile = None
+            print('Anvil reply editor:', repr(error))
+            say('Reply unavailable. Your answers are still on Run.')
+
+    def draw_workstation_reply(self, keep_scroll=True):
+        from editorkit.web import cards
+        tile = getattr(self, '_reply_tile', None)
+        if tile is None or self.model is None:
+            return
+        if self.model.stamp != self._reply_stamp:
+            self.close_workstation_reply()
+            return
+        if self._reply_raw:
+            raw = run_items.reply_text(
+                self.model.stamp, self.items, self.answers)
+            page = workstation.raw_reply_page(
+                cards.Page(), self.model.stamp, raw)
+        else:
+            page = workstation.editable_reply(
+                cards.Page(), self.model.stamp,
+                self.items, self.answers,
+                self._reply_unfolded, run_page, run_items)
+        show_page(tile, page, keep_scroll)
+        output = getattr(self, 'visual_output', None)
+        if output is not None and not self._reply_raw:
+            try:
+                output.prepare()
+                output.replay(tile)
+            except Exception as error:
+                print('Anvil reply previews:', error)
+
+    def reply_field(self, key, text, how):
+        """Let live notes save without disturbing the keyboard."""
+        self.field_committed(key, text, how)
+        if key == run_page.NOTES_FIELD:
+            return
+        if how != 'typing':
+            number = run_page.ask_number(key)
+            if number is not None:
+                self._reply_unfolded.discard(('ask', number))
+            self.draw_workstation_reply()
+
+    def reply_picked(self, item):
+        """Reply actions operate on the same answer store as Run."""
+        if not isinstance(item, tuple) or not item:
+            return
+        if (self.model is None
+                or getattr(self, '_reply_tile', None) is None
+                or self.model.stamp != self._reply_stamp):
+            self.close_workstation_reply()
+            return
+        action = item[0]
+        if action == 'workstation_back':
+            self.close_workstation_reply()
+            self.draw(keep_scroll=True)
+            return
+        if action == 'reply_raw':
+            self._reply_raw = True
+            self.draw_workstation_reply(keep_scroll=False)
+            return
+        if action == 'reply_edit':
+            self._reply_raw = False
+            self.draw_workstation_reply(keep_scroll=False)
+            return
+        if action == 'fold':
+            self._reply_unfolded ^= {item[1]}
+            self.draw_workstation_reply()
+            return
+        if action in ('copy_reply', 'copy_packet'):
+            self.picked(item)
+            return
+        if action in ('check', 'check_couldnt', 'answer',
+                      'pick', 'board_reply_clear'):
+            self.picked(item)
+            if action == 'answer':
+                self._reply_unfolded.discard(('ask', item[1]))
+            self.draw_workstation_reply()
+            return
+        self.picked(item)
+
+    def close_workstation_reply(self):
+        tile = getattr(self, '_reply_tile', None)
+        if tile is not None and self.window is not None:
+            if self.window.sheet is tile:
+                self.window.close_sheet()
+        self._reply_tile = None
     def picked(self, item):
         if not isinstance(item, tuple) or not item:
             return
         action = item[0]
-        if action == 'fold':
+        if action in ('aw_windows', 'aw_windows_refresh',
+                      'aw_windows_close', 'aw_window'):
+            output = getattr(self, 'visual_output', None)
+            if output is None:
+                say('Window tools unavailable')
+                return
+            try:
+                if action == 'aw_windows_close':
+                    output.close_windows()
+                elif action == 'aw_window':
+                    if not output.activate(item[1]):
+                        say('That window has closed')
+                        if self.window.sheet is output.window_tile:
+                            output.show_windows()
+                else:
+                    output.show_windows()
+            except Exception as error:
+                print('Anvil windows:', repr(error))
+                say('Could not open that window')
+        elif action == 'folio_home':
+            self.open_workstation_folio()
+        elif action == 'folio_path':
+            self.open_workstation_folio(item[1])
+        elif action == 'workstation_reply':
+            self.show_workstation_reply()
+        elif action == 'workstation_back':
+            self.close_workstation_reply()
+        elif action == 'fold':
             self.unfolded ^= {item[1]}
             self.draw()
         elif action == 'copy_packet':
@@ -361,7 +569,7 @@ class Landing(object):
         elif action == 'open':
             self.open_file(item[1], item[2])
         elif action == 'answer':
-            self.set_answer(item[1], item[2])
+            self.choose_answer(item[1], item[2])
         elif action == 'answer_other':
             self.ask_other(item[1])
         elif action == 'check':
@@ -440,6 +648,34 @@ class Landing(object):
             self.toggle_pick(item[1], item[2])
         elif action == 'check_couldnt':
             self.set_check_couldnt(item[1])
+        elif action == 'board_toggle':
+            self.board_toggle(item[1])
+        elif action == 'board_copy':
+            self.board_copy()
+        elif action == 'board_reply':
+            self.board_to_reply()
+        elif action == 'board_reply_clear':
+            self.board_reply_clear()
+        elif action == 'board_clear':
+            self.board_chosen = []
+            self.draw_board()
+        elif action == 'board_search':
+            self.board_search()
+        elif action == 'board_search_clear':
+            self.board_query = ''
+            self.draw_board(keep_scroll=False)
+        elif action == 'board_add':
+            self.board_add(item[1] if len(item) > 1 else None)
+        elif action == 'board_project':
+            self.board_open ^= {item[1]}
+            self.draw_board()
+        elif action == 'board_remove':
+            self.board_remove(item[1])
+        elif action == 'board_refresh':
+            self.refresh_board(keep_scroll=True)
+        elif action == 'board_fold':
+            self.board_parked_open = not self.board_parked_open
+            self.draw_board()
         elif action == 'run_file':
             # Through Forge, so the run comes back as a packet like any other.
             self.copy('ENV: pythonista\nRUN %s\n' % item[1], 'RUN bundle copied')
@@ -504,7 +740,27 @@ class Landing(object):
         if not os.path.isfile(full_path):
             say('File is no longer there')
             return
+        if self._open_in_code(full_path, line):
+            return
         self.opener.go(full_path, line or 1)
+
+    def _open_in_code(self, full_path, line=None):
+        """Open full_path in Code via smithy.links (launching Code if not running)."""
+        try:
+            from smithy import links as smithy_links
+            if smithy_links.call('open_file', full_path, line):
+                return True
+        except Exception:
+            pass
+        try:
+            import sys
+            docs = os.path.expanduser('~/Documents')
+            if docs not in sys.path:
+                sys.path.insert(0, docs)
+            from projects.ide import ide_app
+            return bool(ide_app.open_in_ide(full_path, line))
+        except Exception:
+            return False
 
     def open_toolbox(self, *ignored):
         try:
@@ -577,6 +833,26 @@ class Landing(object):
         run_items.save_answers(self.model.stamp, self.answers)
         self.draw()
 
+    def field_committed(self, key, text, how):
+        """A field on the Run page sent its text (editorkit.web.fields).
+        Notes save quietly with no redraw, so the keyboard stays up. A typed
+        answer saves once typing is done (Return or leaving the field),
+        beside any chosen option, then the page redraws and it folds."""
+        if self.model is None:
+            return
+        from . import page as page_parts
+        if key == page_parts.NOTES_FIELD:
+            self.save_notes(self.model.stamp, text)
+            return
+        number = page_parts.ask_number(key)
+        if number is None or how == 'typing':
+            return
+        item = self.item_numbered(number)
+        if item is None:
+            return
+        choice = run_items.ask_parts(item, self.answer_value(number))[0]
+        self.set_answer(number, run_items.ask_value(choice, text.strip()))
+
     def toggle_check(self, number):
         """The box: done, or back to not done."""
         self.set_answer(number, self.answer_value(number) is not True)
@@ -595,15 +871,171 @@ class Landing(object):
             chosen.append(option)
         self.set_answer(number, chosen)
 
-    def ask_other(self, number):
-        """A typed answer, in the composer, with the question quoted above."""
-        current = self.answer_value(number)
-        item = next((item for item in self.items
+    def item_numbered(self, number):
+        return next((item for item in self.items
                      if str(item.get('number')) == str(number)), {})
-        self.type_text('Your answer', lambda text: self.set_answer(number, text),
-                       placeholder='Your answer…', context=item.get('text'),
-                       text=current if isinstance(current, str) else '',
+
+    def choose_answer(self, number, value):
+        """A tapped answer chip. On an ASK the choice joins any typed words
+        (items.ask_value), and tapping the chosen option again clears it;
+        SCALE takes the number."""
+        item = self.item_numbered(number)
+        if item.get('kind') != 'ask':
+            self.set_answer(number, value)
+            return
+        choice, typed = run_items.ask_parts(item, self.answer_value(number))
+        choice = None if choice == value else value
+        self.set_answer(number, run_items.ask_value(choice, typed))
+
+    def ask_other(self, number):
+        """✎ Type instead: the composer, with the question quoted above. The
+        words sit beside any chosen option; sending blank text removes them
+        and keeps the choice."""
+        item = self.item_numbered(number)
+        typed = run_items.ask_parts(item, self.answer_value(number))[1]
+
+        def save(text):
+            choice = run_items.ask_parts(item, self.answer_value(number))[0]
+            self.set_answer(number, run_items.ask_value(choice, text))
+
+        self.type_text('Your answer', save,
+                       placeholder='Type an answer, or a comment on your choice…',
+                       context=item.get('text'), text=typed,
                        draft_key='anvil-%s-%s' % (self.model.stamp, number))
+
+    # Board (board.py, board_page.py)
+    def refresh_board(self, keep_scroll=False):
+        """Reread the board and redraw its tab. A board problem never stops
+        a run from showing: it prints and keeps the old cards."""
+        if self.board_tile is None:
+            return
+        try:
+            self.board_cards = board_data.load_board(self.workspace())
+        except Exception as error:
+            print('[anvil] board unavailable: %s' % error)
+        self.draw_board(keep_scroll)
+
+    def draw_board(self, keep_scroll=True):
+        if self.board_tile is None:
+            return
+        can_reply = self.model is not None and bool(getattr(self.model, 'packet', None))
+        page = board_page.build_board(self.board_cards, self.board_chosen, self.board_query,
+                                      parked_open=self.board_parked_open,
+                                      removing=self.board_removing, can_reply=can_reply,
+                                      open_projects=self.board_open)
+        show_page(self.board_tile, page, keep_scroll)
+
+    def chosen_cards(self):
+        known = dict((card['key'], card) for card in self.board_cards)
+        return [known[key] for key in self.board_chosen if key in known]
+
+    def board_toggle(self, key):
+        self.board_removing = None
+        if key in self.board_chosen:
+            self.board_chosen.remove(key)
+        else:
+            self.board_chosen.append(key)
+        self.draw_board()
+
+    def board_copy(self):
+        chosen = self.chosen_cards()
+        self.copy(board_data.picked_text(chosen),
+                  'Copied %s for the chat' % run_page.plural(len(chosen), 'card'),
+                  'Tick some cards first')
+
+    def board_to_reply(self):
+        """Put the ticked cards under BOARD in the run's reply, then show the
+        Run tab, where Copy reply sends them with the packet."""
+        chosen = self.chosen_cards()
+        if not chosen:
+            say('Tick some cards first')
+            return
+        if self.model is None:
+            say('No run to reply to')
+            return
+        self.answers = run_items.with_board(self.answers, board_data.picked_lines(chosen),
+                                            board_data.picked_projects(chosen))
+        run_items.save_answers(self.model.stamp, self.answers)
+        self.board_chosen = []
+        say('Added %s to the reply' % run_page.plural(len(chosen), 'card'))
+        self.draw()
+        self.draw_board()
+        try:
+            self.window.set_page('Run')
+        except Exception:
+            pass
+
+    def board_reply_clear(self):
+        if self.model is None:
+            return
+        self.answers = run_items.clear_board(self.answers)
+        run_items.save_answers(self.model.stamp, self.answers)
+        self.draw()
+
+    def board_search(self):
+        def done(text):
+            self.board_query = str(text or '').strip()
+            self.draw_board(keep_scroll=False)
+
+        self.type_text('Search the board', done, placeholder='Words to find…',
+                       context='Every word must match a project, kind or text. '
+                               'Send it blank to show everything.',
+                       text=self.board_query)
+
+    def board_add(self, project=None):
+        """＋ Add: a new card typed in the composer. From a project's heading
+        the project is set and the words may lead with a kind ('bug: …');
+        from the toolbar they may lead with a project too."""
+        project_ids = [row['id'] for row in self.projects]
+        kinds = ', '.join(board_data.KINDS)
+
+        def save(text):
+            chosen, kind, words = board_data.parse_new_item(
+                text, project_ids, project or board_data.GENERAL)
+            if not words:
+                say('Nothing to add')
+                return
+            try:
+                board_data.add_item(chosen, kind, words, self.workspace())
+            except Exception as error:
+                say('Not added: %s' % error)
+                return
+            say('Added a %s to %s' % (kind, chosen))
+            self.board_open.add(chosen)
+            self.refresh_board(keep_scroll=True)
+
+        if project:
+            title = 'Add to %s' % project
+            placeholder = 'bug: fix the crash after the race condition'
+            context = 'Adding to %s. Lead with a kind (%s) and a colon; optional.' % (project, kinds)
+        else:
+            title = 'Add to the board'
+            placeholder = 'mathskit bug: roots show twice'
+            context = 'Lead with a project and a kind (%s) and a colon; both optional.' % kinds
+        self.type_text(title, save, placeholder=placeholder, context=context,
+                       draft_key='anvil-board-add-%s' % (project or 'any'))
+
+    def board_remove(self, key):
+        """🗑 on a board item: the first tap arms it, the second deletes the
+        MEMORY entry. PROJECTS rows change at a checkpoint instead."""
+        card = next((card for card in self.board_cards if card['key'] == key), None)
+        if card is None or not card.get('memory_id'):
+            say('PROJECTS rows change at a wrap, not here')
+            return
+        if self.board_removing != key:
+            self.board_removing = key
+            self.draw_board()
+            return
+        self.board_removing = None
+        try:
+            removed = board_data.remove_item(card['memory_id'], self.workspace())
+        except Exception as error:
+            say('Not deleted: %s' % error)
+            return
+        say('Deleted' if removed else 'Already gone')
+        if key in self.board_chosen:
+            self.board_chosen.remove(key)
+        self.refresh_board(keep_scroll=True)
 
     # Projects
     def workspace(self):
@@ -637,8 +1069,10 @@ class Landing(object):
         """The list of ops, docs and guides, or the one chosen. Read from
         Forge each time, so it matches the Forge that is running. A help
         problem never stops a run from showing."""
-        if self.help_board is None:
-            return
+        if self.help_window_gone():
+            if self.help_view is None:
+                return
+            self.open_help_window()
         try:
             page = self.help_page()
         except Exception as error:
@@ -707,6 +1141,30 @@ class Landing(object):
             except Exception:
                 pass
         show_page(self.lesson_board, help_page.build_lesson(lesson), False)
+        self.show_beside_anvil(window)
+
+    def help_window_gone(self):
+        window = getattr(self, 'help_window', None)
+        return window is None or self.help_board is None or window.place in GONE_PLACES
+
+    def open_help(self, *ignored):
+        """? in the header: Forge's help, starting bundles and tour."""
+        if self.help_window_gone():
+            self.help_view = None
+            self.open_help_window()
+        else:
+            self.show_beside_anvil(self.help_window)
+        self.draw_help()
+
+    def open_help_window(self):
+        """Forge help in a window of its own (Help is not a tab any more):
+        made when a help link on the Run page is tapped."""
+        window = ek.Window('Forge help', emoji='❓', key=WINDOW_KEY + '-help')
+        self.help_board = tiles.Cards(window, on_pick=self.picked,
+                                      zoom_key=WINDOW_KEY + '-help',
+                                      extra_css=run_page.tile_css() + help_page.CSS)
+        window.add_page('Help', self.help_board)
+        self.help_window = window
         self.show_beside_anvil(window)
 
     def show_beside_anvil(self, window):
@@ -1039,7 +1497,7 @@ class Landing(object):
 
         self.type_text('Notes', finish, placeholder='Thoughts on this run…',
                        context='Notes on run %s: saved as you type, sent back by '
-                               'Copy packet with reply.' % stamp,
+                               'Copy reply.' % stamp,
                        text=run_items.notes_of(self.answers), autosave=keep)
 
     def save_notes(self, stamp, text):
