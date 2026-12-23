@@ -171,3 +171,19 @@ Presentation remains host-side. The dependency direction is:
     forge.adapters.pythonista -> Forge public API -> forge.core
 
 The portable core does not depend on the Pythonista adapter.
+
+
+## Reviewing the clipboard
+
+`forge_review.py` shows what the bundle on the clipboard would do and never runs
+it, whatever the bundle says on top. It also refuses FORGE confirm, rerun and
+resume. Forge works out the look (`forge/core/dryrun`); the flow is in
+`forge/adapters/pythonista/review_entry.py`.
+
+The installer does not place it, and nothing replaces `forge_entry.py`. To use it,
+the owner copies `adapters/pythonista/forge_review.py` into `~/Documents` and gives
+it a Shortcut of its own:
+
+    pythonista3://forge_review.py?action=run
+
+On a Forge too old to know it, the script fails to import and nothing happens.

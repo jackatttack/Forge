@@ -21,6 +21,8 @@ def _counts(run):
             or ''
         ).upper()
 
+        if status == 'DRYRUN':
+            continue
         if status == 'APPLIED':
             applied += 1
         elif status.startswith('SKIPPED'):

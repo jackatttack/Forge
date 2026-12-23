@@ -69,7 +69,7 @@ def tone_for(status):
     status = str(status).upper()
     if status.startswith('APPLIED'):
         return 'success'
-    if status.startswith('SKIPPED'):
+    if status.startswith('SKIPPED') or status == 'DRYRUN':
         return 'warning'
     return 'danger'
 
@@ -122,7 +122,8 @@ def summary(stamp, folder=None):
     undo = tone == 'success' and bool(op_names) and all(name == 'REVERT' for name in op_names)
     return {'stamp': stamp, 'when': when(stamp), 'status': status, 'tone': tone,
             'counts': counts, 'op_names': op_names, 'changed': changed,
-            'no_bundle': is_no_bundle(stamp, folder), 'undo': undo}
+            'no_bundle': is_no_bundle(stamp, folder), 'undo': undo,
+            'dry_run': op_names == ['DRYRUN'] and tone != 'danger'}
 
 
 def recent(limit=RUNS_LISTED, folder=None):

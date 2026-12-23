@@ -291,6 +291,10 @@ def validate_op(op):
 
 def parse_bundle(text):
     ops, lines, i = [], text.splitlines(), 0
+    # This Forge has no dry run, so it must never run a bundle that asks for one.
+    if any(raw.strip().startswith(("ENV:", "#")) and "dryrun" in re.sub(
+            r"[^a-z]", "", raw.lower()) for raw in lines[:5]):
+        raise ValueError("Mini Forge has no DRYRUN. Nothing ran.")
     while i < len(lines):
         raw = lines[i].strip()
         i += 1

@@ -547,6 +547,9 @@ class ForgeConsoleUI(object):
             self.skipped += 1
             return
 
+        if status == "DRYRUN":
+            return
+
         self.failed += 1
 
     def _live_start(self, event):
@@ -916,6 +919,10 @@ class ForgeConsoleUI(object):
             and self.failed == 0
         ):
             self._clean_summary()
+
+        elif self.run_status == "DRYRUN":
+            self._write("Dry run. Nothing was changed. The packet has", "text")
+            self._write("the report, and the line that confirms it.", "text")
 
         else:
             self._failed_summary()

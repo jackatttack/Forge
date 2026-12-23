@@ -30,6 +30,8 @@ Rules the layout keeps:
 
 import re
 
+from forge.core.dryrun import header_lines as dryrun_header_lines
+
 
 # ----- Editable settings ------------------------------------------------
 
@@ -46,6 +48,9 @@ QUIET_OPS = ('WRITE', 'REPLACE', 'DELETE')
 # ----- Fixed vocabulary -------------------------------------------------
 
 APPLIED = 'APPLIED'
+
+# The one row of a run that only looked (forge.core.dryrun).
+DRYRUN = 'DRYRUN'
 
 # Engine status for an op that never ran because an earlier one failed.
 SKIPPED_AFTER_FAILURE = 'SKIPPED_AFTER_FAILURE'
@@ -232,7 +237,8 @@ def _brief_message(first_line, target):
 def _outcome_line(results):
     """Count outcomes and identify the first actual failure or skip."""
     statuses = [_status(result) for result in results]
-    if not statuses or all(status == APPLIED for status in statuses):
+    if not statuses or statuses == [DRYRUN] or all(
+            status == APPLIED for status in statuses):
         return ''
 
     applied = statuses.count(APPLIED)
@@ -274,6 +280,8 @@ def _header_lines(run, results):
     outcome = _outcome_line(results)
     if outcome:
         lines.append(outcome)
+
+    lines.extend(dryrun_header_lines(run))
 
     if run.get('env_warning'):
         lines.append('Warning: ' + str(run.get('env_warning')))
@@ -339,7 +347,7 @@ def _ops_lines(results):
         )
 
         message = str(result.get('message') or '').strip()
-        if status == APPLIED and message:
+        if status in (APPLIED, DRYRUN) and message:
             first_line, _, rest = message.partition('\n')
             line += ' :: ' + _brief_message(first_line, result.get('target'))
             if rest.strip():
@@ -435,7 +443,7 @@ def _failure_lines(results):
     lines = []
     for number, result in enumerate(results, 1):
         status = _status(result)
-        if status in (APPLIED, SKIPPED_AFTER_FAILURE):
+        if status in (APPLIED, DRYRUN, SKIPPED_AFTER_FAILURE):
             continue
 
         if lines:

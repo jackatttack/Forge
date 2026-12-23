@@ -168,6 +168,7 @@ def run_text(
     capabilities=None,
     config_path=None,
     on_event=None,
+    review=False,
 ):
     """
     Execute Forge from normal Python code.
@@ -178,6 +179,9 @@ def run_text(
 
     ``on_event`` optionally receives structured execution progress from the
     portable core. Presentation remains the host's responsibility.
+
+    ``review=True`` only shows what the bundle would do, as DRYRUN on top does,
+    whatever the bundle itself says (forge.core.dryrun).
     """
     if environment is None:
         environment = standard_environment(
@@ -196,6 +200,7 @@ def run_text(
         store=store,
         environment=environment,
         on_event=on_event,
+        review=review,
     )
 
 
@@ -263,6 +268,12 @@ def _parser():
         '--no-store',
         action='store_true',
         help='Do not persist this run.',
+    )
+
+    parser.add_argument(
+        '--review',
+        action='store_true',
+        help='Only show what the bundle would do, whatever it says on top.',
     )
 
     parser.add_argument(
@@ -373,6 +384,7 @@ def main(
         mode=args.mode,
         store=not args.no_store,
         config_path=args.config,
+        review=args.review,
     )
 
     stdout.write(
@@ -386,7 +398,7 @@ def main(
             run.get('status')
             or ''
         ).upper()
-        == 'APPLIED'
+        in ('APPLIED', 'DRYRUN')
     ):
         return 0
 

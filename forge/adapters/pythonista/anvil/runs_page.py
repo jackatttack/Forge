@@ -21,10 +21,11 @@ STRIP_DOT_SIZE = 18          # px; one dot per run in the strip above the cards
 NO_BUNDLE_WORD = 'No bundle'
 NO_BUNDLE_COLOUR = 'var(--muted)'
 UNDO_WORD = 'Undo'                 # a clean run of only REVERTs (history.summary)
+DRY_RUN_WORD = 'Dry run'           # a run that only looked (dryrun_page.py)
 UNDO_COLOUR = '#A78BFA'            # soft violet: not new work, not a failure
 REFRESH = ('runs_refresh',)
 BACK_TO_RUN = ('history_close',)   # still understood by landing.py; no button sends it now
-VERDICT_MARKS = {'Clean': '✓', 'Partial': '!', 'Failed': '✕', 'Undo': '⟲', 'No bundle': '·'}
+VERDICT_MARKS = {'Clean': '✓', 'Partial': '!', 'Failed': '✕', 'Undo': '⟲', 'Dry run': '👁', 'No bundle': '·'}
 CARD_FONT = '-apple-system,system-ui,sans-serif'
 
 
@@ -41,6 +42,8 @@ def verdict(summary):
         return NO_BUNDLE_WORD, NO_BUNDLE_COLOUR
     if summary.get('undo'):
         return UNDO_WORD, UNDO_COLOUR
+    if summary.get('dry_run'):
+        return DRY_RUN_WORD, run_page.FORGE_BLUE
     return VERDICT_WORDS[summary['tone']], run_page.TONE_COLOURS[summary['tone']]
 
 
@@ -49,13 +52,16 @@ def tally_words(summaries):
     counts = {}
     for summary in summaries:
         key = ('no_bundle' if summary.get('no_bundle')
-               else 'undo' if summary.get('undo') else summary['tone'])
+               else 'undo' if summary.get('undo')
+               else 'dry_run' if summary.get('dry_run') else summary['tone'])
         counts[key] = counts.get(key, 0) + 1
     words = ['%d %s' % (counts[tone], VERDICT_WORDS[tone].lower())
              for tone in TONE_ORDER if counts.get(tone)]
     if counts.get('undo'):
         words.insert(1 if counts.get('success') else 0,
                      '%d %s' % (counts['undo'], UNDO_WORD.lower()))
+    if counts.get('dry_run'):
+        words.append('%d %s' % (counts['dry_run'], DRY_RUN_WORD.lower()))
     if counts.get('no_bundle'):
         words.append('%d %s' % (counts['no_bundle'], NO_BUNDLE_WORD.lower()))
     return ' · '.join(words)

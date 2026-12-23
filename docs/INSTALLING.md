@@ -51,21 +51,32 @@ A bootstrap should only obtain and invoke install.py with suitable arguments.
 
 The bootstrap must not become a second installer implementation.
 
-## Pythonista
+## Pythonista, Juno and PythonIDE
 
-Pythonista will have a small environment-specific bootstrap and adapter.
+bootstrap/start.py finds the app and runs its bootstrap, which runs install.py.
+The core runtime is the same in every app. What goes beside it differs:
 
-The intended relationship is:
+    Pythonista   forge_entry.py, the wrench menu, EDITOR, WORKSPACE, editorkit
+    Juno         forge_entry.py, juno_clipboard.py, EDITOR, WORKSPACE, editorkit
+    PythonIDE    forge-entry.py, forge_live_ui.py, WORKSPACE
 
-    Pythonista
-        |
-        v
-    small wrapper
-        |
-        v
-    Portable Forge
+EDITOR and WORKSPACE go into Forge's ops folder. An op of the same name that you
+wrote yourself is left alone.
 
-There is no Pythonista-specific fork of the core runtime.
+editorkit comes only with an install from GitHub, never from a local checkout.
+To leave it out:
+
+    python install.py --github jackatttack/Forge --without-editorkit
+
+or in the app, using that app's own bootstrap in place of start.py:
+
+    import urllib.request
+    url = ('https://raw.githubusercontent.com/'
+           'jackatttack/Forge/main/bootstrap/pythonista.py')
+    source = urllib.request.urlopen(url).read()
+    bootstrap = {'__name__': 'bootstrap'}
+    exec(compile(source, 'pythonista.py', 'exec'), bootstrap)
+    bootstrap['main'](editorkit='no')
 
 ## Release installs
 

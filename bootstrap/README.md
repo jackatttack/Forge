@@ -66,5 +66,10 @@ Restart the Juno kernel after installing or updating.
 
 ## start.py
 
-One entry for Pythonista and Juno: it finds the app, runs that app's
-bootstrap and installs editorkit too. The README points here.
+One entry for Pythonista, Juno and PythonIDE: it finds the app and runs that
+app's bootstrap. The README points here.
+
+## editorkit
+
+install.py brings editorkit in Pythonista and Juno when it installs from
+GitHub. The two bootstraps take main(editorkit='no') to leave it out.

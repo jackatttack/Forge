@@ -33,6 +33,16 @@ replace the global `sys.stdout` temporarily while capturing child-script output.
 Holding the original stream keeps the dashboard visible without inserting Rich
 terminal escape sequences into Forge's RUN output.
 
+## Dry runs and workspaces
+
+There is no Anvil here, so a dry run is read in its packet. To apply one, copy
+the line it gives you and run Forge again:
+
+    FORGE confirm <stamp>
+
+The installer adds the WORKSPACE operation. Its packs are saved in the workspace
+folder. See docs/WORKSPACES.md.
+
 ## Installation
 
 The repository installer owns installation of this adapter.

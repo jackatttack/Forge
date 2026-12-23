@@ -13,6 +13,12 @@ Run forge_entry.py with a bundle on the clipboard, by hand or from a
 Shortcut. The packet comes back on the clipboard, and App: juno shows in
 every packet.
 
+The bootstrap also adds the EDITOR and WORKSPACE operations, and editorkit. A
+pack from WORKSPACE is saved in Documents, beside your notebooks.
+
+If Anvil does not open, the console says why and which folder it looked in. A
+Shortcut that still runs a launcher from an old folder is the usual reason.
+
 With editorkit installed, a finished run opens in Anvil, in a window over
 Juno (forge/adapters/juno/run_view.py). The script waits until you close it.
 Set SHOW_ANVIL = False in forge_entry.py to turn that off, or "presenter":

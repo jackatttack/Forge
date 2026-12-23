@@ -48,6 +48,7 @@ from editorkit.web import tiles
 
 from . import items as run_items
 from . import page as run_page
+from . import run_line
 from . import workstation
 from . import visual_output
 from . import projects as project_data
@@ -101,8 +102,11 @@ SETTINGS_SIZE = (360, 480)
 
 
 def show_page(board, page, keep_scroll):
-    """board.show(page), keeping the scroll position when asked. Falls back
-    to a plain show (back to the top) on an editorkit without keep_scroll."""
+    """board.show(page) in the forge line's colours, keeping the scroll
+    position when asked. Falls back to a plain show (back to the top) on an
+    editorkit without keep_scroll."""
+    if not getattr(page, 'is_forge_line', False):
+        run_line.dress(page)
     try:
         board.show(page, keep_scroll=keep_scroll)
     except TypeError:
@@ -223,6 +227,7 @@ class Landing(object):
     def draw_live(self, keep_scroll=True):
         snapshot = self.live.snapshot()
         self.live_version = snapshot['version']
+        self.offer_bar(None)             # a run still going has no next step yet
         show_page(self.board, run_page.build_live_page(snapshot, self.active_seconds(snapshot)),
                   keep_scroll)
         self.start_clock()
@@ -258,7 +263,7 @@ class Landing(object):
         own when a help link is tapped (open_help_window); Aliases live in
         ⚙️ Anvil settings (open_settings). Smithy is the way to other tools."""
         self.window = ek.Window(TITLE, emoji=EMOJI, key=WINDOW_KEY, size=FIRST_SIZE)
-        workstation.paint(self.window)
+        run_line.paint(self.window)
         self._folio_reader = None
         self._reply_tile = None
         self.visual_output = None
@@ -310,6 +315,7 @@ class Landing(object):
         self.show_history_button()
         if self.showing_history:
             current = self.model.stamp if self.model is not None else None
+            self.offer_bar(None)
             show_page(self.board, runs_page.build_runs(self.recent_runs, current), keep_scroll)
             return
         if self.live is not None:
@@ -325,13 +331,7 @@ class Landing(object):
                 live_windows = output.run_windows
             except Exception as error:
                 print('Anvil window discovery:', error)
-        page = run_page.build_page(
-            self.model, self.unfolded,
-            arriving=self.arriving,
-            items=self.items, answers=self.answers,
-            history=self.history_around(),
-            live_windows=live_windows)
-        show_page(self.board, page, keep_scroll)
+        show_page(self.board, self.build_run_page(live_windows), keep_scroll)
         self.arriving = False
         if output is not None:
             try:
@@ -339,6 +339,48 @@ class Landing(object):
                 output.replay(self.board)
             except Exception as error:
                 print('Anvil inline previews:', error)
+
+    def build_run_page(self, live_windows=()):
+        """The finished run as the forge line (run_line.py). If that cannot
+        draw this run, the older page (page.py) does, so a run is never lost
+        to how it looks."""
+        given = dict(arriving=self.arriving, items=self.items, answers=self.answers,
+                     history=self.history_around(), live_windows=live_windows)
+        try:
+            native_bar = self.fit_bar()
+            page = run_line.build_page(self.model, self.unfolded,
+                                       native_bar=native_bar, **given)
+            page.section()                   # fails here, not while it is shown
+            if native_bar and not self.offer_bar(page.bar):
+                page = run_line.build_page(self.model, self.unfolded, **given)
+            return page
+        except Exception as error:
+            print('Anvil drew this run on its older page: %r' % error)
+            self.offer_bar(None)
+            return run_page.build_page(self.model, self.unfolded, **given)
+
+    def fit_bar(self):
+        """Put the native bar under the Run page. False when it cannot be there;
+        the page then draws its own."""
+        try:
+            from . import run_line_native
+            return run_line_native.fit_bar(self)
+        except Exception as error:
+            print('Anvil has no native bar here: %r' % error)
+            return False
+
+    def offer_bar(self, bar):
+        """What the native bar offers now; None empties it. False when there is
+        no native bar to offer it."""
+        try:
+            from . import run_line_native
+            if run_line_native.holder_of(self) is None:
+                return False
+            run_line_native.set_bar(self, bar)
+            return True
+        except Exception as error:
+            print('Anvil could not change its bar: %r' % error)
+            return False
 
     def show_history_button(self):
         """Runs is a tab now (2026-12-02): there is no 🕘 button to light."""
@@ -1537,9 +1579,22 @@ class Landing(object):
                   text='', draft_key=None, spellcheck=None, autosave=None):
         """Open editorkit's Composer as a sheet over Anvil's page, where Anvil
         is (the console after a run). Its send button hands the text to
-        on_done(text); ↩ in the header closes it, keeping the draft.
-        autosave(text), when given, is called every AUTOSAVE_SECONDS while
-        typing and whenever the composer closes, however it closes."""
+        on_done(text); Back closes it, keeping the draft. autosave(text), when
+        given, is called every AUTOSAVE_SECONDS while typing and whenever the
+        composer closes, however it closes. If the sheet in the forge line's
+        colours fails, EditorKit's plain one opens."""
+        given = dict(placeholder=placeholder, context=context, text=text,
+                     draft_key=draft_key, spellcheck=spellcheck, autosave=autosave)
+        try:
+            from . import run_line_native
+            run_line_native.type_text(self, title, on_done, **given)
+        except Exception as error:
+            print('Anvil opened the plain typing sheet: %r' % error)
+            self.type_text_plainly(title, on_done, **given)
+
+    def type_text_plainly(self, title, on_done, placeholder='Write…', context=None,
+                          text='', draft_key=None, spellcheck=None, autosave=None):
+        """EditorKit's own sheet, with ↩ in the header to close it."""
         from editorkit.native.composer import Composer, ComposerSheet
         if self.typing is not None:
             self.close_typing()

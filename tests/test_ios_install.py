@@ -1,10 +1,12 @@
-"""What an iPhone or iPad install adds: the wrench menu, EDITOR, one starter
-script for both apps, and Anvil after a run in Juno.
+"""What an iPhone or iPad install adds: the wrench menu, EDITOR, editorkit, one
+starter script for every app, and Anvil after a run in Juno.
 
 Role: check · Part of: forge/tests · Entry
 """
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -75,21 +77,21 @@ class WrenchMenu(unittest.TestCase):
 class EditorOp(TempHome):
 
     def test_installed_and_updated(self):
-        self.assertEqual(installer.install_editor_op(REPO_ROOT, self.home), 'installed')
-        self.assertIn(installer.EDITOR_OP_MARKER, self.read('ops', 'editor', 'op.py'))
-        self.write('ops/editor/op.py', '# %s\nold\n' % installer.EDITOR_OP_MARKER)
-        self.assertEqual(installer.install_editor_op(REPO_ROOT, self.home), 'installed')
+        self.assertEqual(installer.install_op(REPO_ROOT, self.home, 'editor'), 'installed')
+        self.assertIn(installer.OP_MARKERS['editor'], self.read('ops', 'editor', 'op.py'))
+        self.write('ops/editor/op.py', '# %s\nold\n' % installer.OP_MARKERS['editor'])
+        self.assertEqual(installer.install_op(REPO_ROOT, self.home, 'editor'), 'installed')
         self.assertIn('def execute', self.read('ops', 'editor', 'op.py'))
 
     def test_your_own_is_kept(self):
         self.write('ops/editor/op.py', 'mine\n')
-        self.assertEqual(installer.install_editor_op(REPO_ROOT, self.home), 'kept your own')
+        self.assertEqual(installer.install_op(REPO_ROOT, self.home, 'editor'), 'kept your own')
         self.assertEqual(self.read('ops', 'editor', 'op.py'), 'mine\n')
 
     def test_configured_ops_folder_is_used(self):
         folder = os.path.join(self.home, 'elsewhere')
         self.write('forge.json', json.dumps({'config_version': 1, 'paths': {'ops_root': folder}}))
-        installer.install_editor_op(REPO_ROOT, self.home)
+        installer.install_op(REPO_ROOT, self.home, 'editor')
         self.assertTrue(os.path.isfile(os.path.join(folder, 'editor', 'op.py')))
         self.assertFalse(os.path.exists(os.path.join(self.home, 'ops')))
 
@@ -114,14 +116,87 @@ class Starter(unittest.TestCase):
         self.assertEqual(self.app('/a/Pythonista3.app/Pythonista3'), 'pythonista')
         self.assertEqual(self.app('/a/Juno.app/Juno'), 'juno')
         self.assertEqual(self.app('', '/a/Juno.app/python-home'), 'juno')
+        self.assertEqual(self.app('/a/Python IDE.app/Python IDE'), 'pythonide')
         self.assertIsNone(self.app('/usr/bin/python3', '/usr'))
 
-    def test_both_bootstraps_take_the_editorkit_choice(self):
+    def test_every_app_gets_its_bootstrap(self):
+        for executable, name in (('/a/Pythonista3.app/P', 'pythonista'),
+                                 ('/a/Juno.app/Juno', 'juno'),
+                                 ('/a/Python IDE.app/x', 'pythonide')):
+            asked = []
+
+            def fetch(url):
+                asked.append(url)
+                return io.BytesIO(b"def main(editorkit='yes'):\n    print('ran', editorkit)\n")
+            with mock.patch.object(start, 'which_app', return_value=self.app(executable)), \
+                    mock.patch.object(start.urllib.request, 'urlopen', side_effect=fetch), \
+                    contextlib.redirect_stdout(io.StringIO()) as said:
+                start.main()
+            self.assertEqual(asked, [start.BOOTSTRAPS + name + '.py'])
+            self.assertIn('ran yes', said.getvalue())
+
+    def options(self, name, **choice):
+        """The words a bootstrap hands to install.py."""
+        module = load('bootstrap', name)
+        with mock.patch.object(module.urllib.request, 'urlopen',
+                               return_value=io.BytesIO(b'')), \
+                mock.patch.object(module.runpy, 'run_path',
+                                  side_effect=lambda *a, **k: words.extend(sys.argv)), \
+                contextlib.redirect_stdout(io.StringIO()):
+            words = []
+            module.main(**choice)
+        return words
+
+    def test_editorkit_comes_unless_you_say_no(self):
         for name in ('pythonista.py', 'juno.py'):
-            module = load('bootstrap', name)
-            module.main.__call__          # exists
-            self.assertIn('editorkit', module.main.__code__.co_varnames)
-            self.assertTrue(callable(module.offer_editorkit))
+            self.assertNotIn('--without-editorkit', self.options(name))
+            self.assertIn('--without-editorkit', self.options(name, editorkit='no'))
+
+
+class WholeInstall(TempHome):
+    """install.py from start to finish, into a pretend Juno and PythonIDE."""
+
+    def install(self, *words):
+        with mock.patch.object(installer, 'github_source',
+                               lambda repository, ref, folder: REPO_ROOT), \
+                mock.patch.object(installer, 'install_editorkit',
+                                  return_value='installed') as editorkit, \
+                mock.patch.object(installer, 'visible_namespace_conflicts',
+                                  return_value=[]), \
+                contextlib.redirect_stdout(io.StringIO()) as said:
+            self.assertEqual(installer.main(list(words) + ['--force']), 0)
+        return said.getvalue(), editorkit.call_count
+
+    def has(self, *parts):
+        return os.path.exists(os.path.join(self.home, *parts))
+
+    def test_juno_gets_everything(self):
+        said, fetched = self.install('--github', 'a/b', '--juno-documents', self.home)
+        self.assertEqual(fetched, 1)
+        for wanted in ('forge_entry.py', 'site-packages/forge/adapters/pythonista/anvil/run_line.py',
+                       '.forge/ops/editor/op.py', '.forge/ops/workspace/op.py',
+                       '.forge/ops/workspace/kit/tools/off_device/desk.py'):
+            self.assertTrue(self.has(wanted), wanted)
+        self.assertIn('WORKSPACE op: installed', said)
+        self.assertIn('editorkit: installed', said)
+
+    def test_pythonide_gets_forge_and_workspace(self):
+        said, fetched = self.install('--github', 'a/b', '--pythonide-workspace', self.home)
+        self.assertEqual(fetched, 0)
+        self.assertTrue(self.has('.forge/ops/workspace/op.py'))
+        self.assertFalse(self.has('.forge/ops/editor'))
+
+    def test_a_checkout_never_fetches_editorkit(self):
+        self.assertEqual(self.install('--source', REPO_ROOT, '--juno-documents',
+                                      self.home)[1], 0)
+        self.assertEqual(self.install('--github', 'a/b', '--without-editorkit',
+                                      '--juno-documents', self.home)[1], 0)
+
+    def test_editorkit_failing_never_fails_forge(self):
+        with mock.patch.object(installer.urllib.request, 'urlopen',
+                               side_effect=OSError('no signal')), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertIn('no signal', installer.install_editorkit())
 
 
 class JunoRunView(TempHome):
@@ -138,9 +213,18 @@ class JunoRunView(TempHome):
                                              'presenter': 'anvil.forge_presenter'}))
         self.assertEqual(run_view.view_package(self.home), 'anvil')
 
-    def test_without_editorkit_nothing_is_shown(self):
-        with mock.patch.object(run_view, 'available', return_value=False):
+    def test_copied_bundles_are_addressed_to_juno(self):
+        for given, wanted in (('ENV: pythonista\nREVERT x\n', 'ENV: juno\nREVERT x\n'),
+                              ('FORGE confirm x\n', 'ENV: juno\nFORGE confirm x\n'),
+                              ('=== FORGE RUN ===\n', '=== FORGE RUN ===\n'), ('', '')):
+            self.assertEqual(run_view.for_juno(given), wanted)
+
+    def test_without_editorkit_it_says_what_is_missing(self):
+        with contextlib.redirect_stdout(io.StringIO()) as said, \
+                mock.patch.object(run_view, 'missing', return_value=['editorkit']):
             self.assertFalse(run_view.show({'status': 'APPLIED'}, self.home, self.home))
+        self.assertIn('editorkit is not installed', said.getvalue())
+        self.assertIn('site-packages', said.getvalue())
 
 
 if __name__ == '__main__':

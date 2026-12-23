@@ -242,6 +242,13 @@ def load(stamp, project_root=None, environment=None, mode='dev'):
             % stamp
         )
 
+    if record.get('dryrun') or record.get('confirms'):
+        raise ValueError(
+            'Run %s belongs to a dry run, and FORGE resume would skip being '
+            'shown first. Send what is left as a new bundle, with DRYRUN on top.'
+            % stamp
+        )
+
     origin = bundle_origin(record, stamp)
     status = str(record.get('status') or 'UNKNOWN')
 

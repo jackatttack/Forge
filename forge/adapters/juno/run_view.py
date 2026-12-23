@@ -7,7 +7,8 @@ Role: present · Part of: forge/adapters/juno
 
 The same Anvil and editorkit as in Pythonista. It needs editorkit's Juno
 layer (editorkit_juno); without it, or when forge.json says
-"presenter": "builtin", nothing is shown and the packet stays the result.
+"presenter": "builtin", no window opens, the console says why, and the packet
+stays the result.
 Called after the packet is on the clipboard, so a problem here never costs a
 run. The script stays until every window is closed.
 """
@@ -31,9 +32,20 @@ def view_package(forge_home):
     return name.rsplit('.', 1)[0] if '.' in name else BUNDLED
 
 
-def available():
-    return all(importlib.util.find_spec(name) is not None
-               for name in ('editorkit', 'editorkit_juno'))
+def missing():
+    """The packages Anvil needs that cannot be found here."""
+    return [name for name in ('editorkit', 'editorkit_juno')
+            if importlib.util.find_spec(name) is None]
+
+
+def for_juno(text):
+    """A bundle Anvil copies, addressed to Juno. A Shortcut sends one with no
+    address to Pythonista, where a Juno run cannot be confirmed."""
+    if text and text.startswith('ENV: pythonista'):
+        return text.replace('ENV: pythonista', 'ENV: juno', 1)
+    if text and text.startswith('FORGE confirm '):
+        return 'ENV: juno\n' + text
+    return text
 
 
 def fit(package, documents, forge_home):
@@ -59,8 +71,7 @@ def fit(package, documents, forge_home):
     copy = landing.Landing.copy
 
     def copy_for_juno(self, text, *words):
-        if text and text.startswith('ENV: pythonista'):
-            text = text.replace('ENV: pythonista', 'ENV: juno', 1)
+        text = for_juno(text)
         return copy(self, text, *words)
     landing.Landing.copy = copy_for_juno
     landing.Landing.open_file = (
@@ -81,10 +92,17 @@ def show(run, documents, forge_home):
     """Show run and wait until the windows are closed. True when shown."""
     package = None
     try:
-        if not isinstance(run, dict) or not available():
+        if not isinstance(run, dict):
+            return False
+        absent = missing()
+        if absent:
+            # The folder matters: a launcher left in an old folder looks there.
+            print('Anvil did not open: %s is not installed in %s' % (
+                ' and '.join(absent), os.path.join(documents, 'site-packages')))
             return False
         package = view_package(forge_home)
         if package is None:
+            print('Anvil is off: .forge/forge.json says "presenter": "builtin"')
             return False
         import editorkit_juno
         shown = False

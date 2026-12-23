@@ -18,7 +18,9 @@ editorkit's code view for diffs and its docs look (prose) for output and
 failures.
 
 Top to bottom: verdict, buttons, failures, waiting for you, operations,
-changed files, touched files (Toolbox file cards). Sections fold; unfolded
+changed files, touched files (Toolbox file cards). A dry run shows
+dryrun_page's view straight after the buttons, in place of Operations.
+Sections fold; unfolded
 holds the names whose fold state the
 user has flipped from its default:
 
@@ -46,6 +48,7 @@ try:
 except Exception:                # no Toolbox: the touched-files cards are left out
     filecards = None
 
+from . import dryrun_page
 from . import items as run_items
 from . import renders
 from . import workstation
@@ -374,9 +377,12 @@ def add_banner(page, model):
     A design choice, 2026-12-06: a plain heading and loose
     numbers were hard to read as the first thing on a landing."""
     words, tone = model.verdict
-    colour = TONE_COLOURS[tone]
-    clean = is_clean(model)
-    mark = '✓' if clean else HERO_MARKS.get(tone, HERO_DEFAULT_MARK)
+    dry = dryrun_page.is_dry_run(model)
+    if dry:
+        words = 'Dry run' if tone != 'danger' else 'Would fail'
+    colour = FORGE_BLUE if dry and tone != 'danger' else TONE_COLOURS[tone]
+    clean = is_clean(model) or dry
+    mark = '👁' if dry else '✓' if clean else HERO_MARKS.get(tone, HERO_DEFAULT_MARK)
     stamp_parts = [model.stamp or 'no stamp']
     mode = (model.mode or '').lower()
     if mode and mode != 'dev':
@@ -395,6 +401,8 @@ def facts_html(model):
     """The run in numbers, large enough to read at a glance: ops, files
     changed, RUN checks passing (only when the run had any), seconds and
     packet size. A small word under each number; no boxes."""
+    if dryrun_page.is_dry_run(model):
+        return '<div class="av-verdict-meta">Nothing was changed.</div>'
     facts = [(str(len(model.rows)), 'ops', ''),
              (str(len(changed_files(model))), 'changed', '')]
     runs = [row for row in model.rows if row.op == 'RUN']
@@ -936,6 +944,12 @@ def build_page(model, unfolded=(), arriving=False, items=(), answers=None,
     page.parts.append('<div class="av-page%s">' % (' av-arrive' if arriving else ''))
     add_banner(page, model)
     add_buttons(page, model, history, reply=reply)
+    if dryrun_page.is_dry_run(model):
+        dryrun_page.add_dry_run(
+            page, model, renders.RenderContext(open_item, fold_item, unfolded))
+        add_waiting(page, items, answers, unfolded)
+        page.parts.append('</div>')
+        return page
     add_failures(page, model, unfolded)
     try:
         paths, edited = touched_files(model)

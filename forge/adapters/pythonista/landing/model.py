@@ -29,7 +29,7 @@ def status_tone(status):
     status = str(status or '').upper()
     if status.startswith('APPLIED'):
         return 'success'
-    if status.startswith('SKIPPED'):
+    if status.startswith('SKIPPED') or status == 'DRYRUN':
         return 'warning'
     return 'danger'
 
@@ -197,6 +197,8 @@ class LandingModel(object):
         # A run that fails to parse has no op rows, so read its own status too.
         if self.counts['danger'] or self.status.upper().startswith('FAILED'):
             return 'RUN FAILED', 'danger'
+        if self.status.upper() == 'DRYRUN':
+            return 'DRY RUN', 'warning'
         if self.counts['warning']:
             return 'RUN PARTIAL', 'warning'
         return 'RUN CLEAN', 'success'

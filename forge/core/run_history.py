@@ -220,7 +220,7 @@ def ledger_entry(run):
         op = str(result.get('op') or '?')
         status = str(result.get('status') or '')
         ops.append([op, status, result.get('elapsed_ms')])
-        if status and status != 'APPLIED':
+        if status and status not in ('APPLIED', 'DRYRUN'):
             failures[status] = failures.get(status, 0) + 1
         command = str(result.get('args') or result.get('target') or '')
         if op == 'FORGE' and command.split(' ', 1)[0] in LOOKUP_COMMANDS:
@@ -237,6 +237,8 @@ def ledger_entry(run):
         'app': run.get('app'),
         'env': run.get('bundle_env'),
         'status': run.get('status'),
+        'label': run.get('label'),
+        'confirms': run.get('confirms'),
         'ops': ops,
         'failures': failures,
         'parse_hints': len(run.get('parse_hints') or []),

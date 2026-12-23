@@ -58,6 +58,11 @@ Plain operations are the whole language. These are extras, never required:
   beside the change. Use it on changes worth the user's look.
 - REVERT <stamp> with OP: N undoes one operation of a run, not the whole
   run. With several operations on one file, undo the latest first.
+- DRYRUN alone on the line under ENV:, or on the first line, shows what a
+  bundle would do and changes nothing. The user applies it. Never send
+  FORGE confirm yourself.
+- WORKSPACE, where FORGE ops all lists it, packs files for an agent working
+  on another computer. FORGE help WORKSPACE full has both sides.
 
 FOCUSED GUIDES
 --------------

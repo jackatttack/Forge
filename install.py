@@ -621,9 +621,12 @@ def install_juno_adapter(
     return installed
 
 
-# ---- Extras for iOS: the wrench menu and the EDITOR op ----------------------
+# ---- Extras for iOS: the wrench menu, and the EDITOR and WORKSPACE ops ------
 
-EDITOR_OP_MARKER = 'portable-forge-editor-op'
+OP_MARKERS = {
+    'editor': 'portable-forge-editor-op',
+    'workspace': 'portable-forge-workspace-op',
+}
 WRENCH_SETTING = 'EditorActionInfos'
 WRENCH_ENTRY = {
     'scriptName': 'forge_entry.py',
@@ -682,24 +685,56 @@ def ops_root_for(forge_home):
     return os.path.join(forge_home, os.path.expanduser(str(configured)))
 
 
-def install_editor_op(source_root, forge_home):
-    """Copy the EDITOR op (questions, previews and checks in Anvil) into the
-    folder Forge loads ops from. An EDITOR op of your own is never touched.
-    Returns what happened, in words."""
-    source = adapter_source(source_root, 'ios', os.path.join('ops', 'editor'))
-    if not os.path.isdir(source):
+def install_op(source_root, forge_home, name):
+    """Copy one of the ops that ship beside the runtime (OP_MARKERS) into the
+    folder Forge loads ops from, in place of an earlier copy of ours. An op of
+    that name without our marker is your own, and is never touched. Returns
+    what happened, in words."""
+    source = adapter_source(source_root, 'ios', os.path.join('ops', name))
+    if not os.path.isfile(os.path.join(source, 'op.py')):
         return 'not in this download'
-    target = os.path.join(ops_root_for(forge_home), 'editor')
+    target = os.path.join(ops_root_for(forge_home), name)
     existing = os.path.join(target, 'op.py')
-    if os.path.isfile(existing) and EDITOR_OP_MARKER not in _read_text(existing):
+    if os.path.isfile(existing):
+        if OP_MARKERS[name] not in _read_text(existing):
+            return 'kept your own'
+    elif os.path.isdir(target) and os.listdir(target):
         return 'kept your own'
-    os.makedirs(target, exist_ok=True)
-    for name in sorted(os.listdir(source)):
-        path = os.path.join(source, name)
-        if os.path.isfile(path):
-            temporary = os.path.join(target, name + '.portable-forge-new')
-            shutil.copyfile(path, temporary)
-            os.replace(temporary, os.path.join(target, name))
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    fresh = tempfile.mkdtemp(prefix='.portable-forge-', dir=os.path.dirname(target))
+    try:
+        shutil.copytree(source, os.path.join(fresh, name),
+                        ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
+        if os.path.isdir(target):
+            os.replace(target, os.path.join(fresh, 'earlier'))
+        os.replace(os.path.join(fresh, name), target)
+    finally:
+        shutil.rmtree(fresh, ignore_errors=True)
+    return 'installed'
+
+
+# ---- editorkit, so that runs open in Anvil ----------------------------------
+
+EDITORKIT_INSTALLER = (
+    'https://raw.githubusercontent.com/jackatttack/editorkit/main/install.py'
+)
+
+
+def install_editorkit():
+    """Install or update editorkit with its own installer. Anvil, Forge's run
+    view, ships inside Forge and opens once editorkit is here. Returns what
+    happened, in words: a failure here never undoes the Forge install."""
+    print('')
+    print('Installing editorkit, so that runs open in Anvil...')
+    try:
+        with urllib.request.urlopen(EDITORKIT_INSTALLER) as response:
+            source = response.read()
+        exec(compile(source, 'install.py', 'exec'), {'__name__': '__main__'})
+    except SystemExit as exc:
+        if exc.code not in (0, None):
+            return 'not installed (its installer stopped with %r)' % exc.code
+    except Exception as exc:
+        return 'not installed (%s)' % exc
     return 'installed'
 
 
@@ -1430,6 +1465,15 @@ def parser():
     )
 
     result.add_argument(
+        '--without-editorkit',
+        action='store_true',
+        help=(
+            'Do not install editorkit. It comes with an install from '
+            'GitHub in Pythonista and Juno, so that runs open in Anvil.'
+        ),
+    )
+
+    result.add_argument(
         '--force',
         action='store_true',
         help=(
@@ -1639,14 +1683,27 @@ def main(argv=None):
 
         extras = []
 
+        # EDITOR asks its questions in Anvil, which PythonIDE does not have.
         if pythonista or juno_documents:
             extras.append((
                 'EDITOR op',
-                install_editor_op(source_root, installed['forge_home']),
+                install_op(source_root, installed['forge_home'], 'editor'),
+            ))
+
+        if pythonista or juno_documents or pythonide_workspace:
+            extras.append((
+                'WORKSPACE op',
+                install_op(source_root, installed['forge_home'], 'workspace'),
             ))
 
         if pythonista:
             extras.append(('Wrench menu', add_to_wrench_menu()))
+
+        # A local checkout never fetches it: that is how Forge is developed, and
+        # the editorkit already there may be newer than the one on GitHub.
+        if ((pythonista or juno_documents) and args.github
+                and not args.without_editorkit):
+            extras.append(('editorkit', install_editorkit()))
 
         print('')
         print(

@@ -16,6 +16,8 @@ Current policy:
 - aliases are loaded from the resolved <forge_home>/aliases.json
 - an optional ENV: <app> first line names the app a bundle is meant for;
   it is removed before parsing and can only ever add a warning
+- an optional DRYRUN line at the top asks to be shown what the bundle would
+  do; FORGE confirm <stamp> then runs it (forge/core/dryrun)
 """
 
 import json
@@ -392,6 +394,7 @@ def expand_bundle(
     project_root=None,
     environment=None,
     mode='dev',
+    review=False,
 ):
     """Return (expanded_text, report).
 
@@ -422,8 +425,37 @@ def expand_bundle(
         if bundle_app is None:
             working_text, bundle_app = take_env_header(working_text)
 
+    from forge.core import dryrun
+
+    # DRYRUN may stand above or below the ENV: line. With review the host has
+    # already decided, and what the bundle says cannot change that.
+    working_text, marked = dryrun.take_marker(working_text)
+    if marked and bundle_app is None:
+        working_text, bundle_app = take_env_header(working_text)
+    dry = marked or review
+    if not dry:
+        dryrun.refuse_disguise(working_text, bundle_app)
+    if review:
+        report['review_asked'] = True
+
+    confirms = dryrun.confirm_stamp(working_text)
+    if confirms is not None and not dry:
+        loaded = dryrun.load_confirmed(
+            confirms,
+            project_root=project_root,
+            environment=environment,
+            mode=mode,
+        )
+        working_text, bundle_app = loaded['text'], loaded['app']
+        expected = loaded['fingerprint']
+        report['confirms'] = confirms
+        report['bundle_origin'] = confirms
+        report['bundle_fingerprint'] = expected
+        # Taken back out of the run by the runner, for the engine to check.
+        report['confirm_expected'] = loaded['expected']
+
     stamp = rerun_stamp(working_text)
-    if stamp is not None:
+    if stamp is not None and not dry:
         working_text, stored_app = load_rerun_bundle(
             stamp,
             project_root=project_root,
@@ -436,13 +468,17 @@ def expand_bundle(
         report['bundle_origin'] = stamp
         if bundle_app is None:
             bundle_app = stored_app
+        # A replayed dry run is still a dry run.
+        working_text, dry = dryrun.take_marker(working_text)
+        if not dry:
+            dryrun.refuse_disguise(working_text, bundle_app)
 
     # "FORGE resume <stamp>" as the whole bundle carries on a partly
     # applied run from the operation that failed. See forge.core.resume.
     from forge.core import resume
 
     resume_of = resume.resume_stamp(working_text)
-    if resume_of is not None and 'rerun_of' not in report:
+    if resume_of is not None and 'rerun_of' not in report and not dry:
         loaded = resume.load(
             resume_of,
             project_root=project_root,
@@ -469,6 +505,12 @@ def expand_bundle(
         project_root=project_root,
         environment=environment,
     )
+
+    final_text = working_text if expanded is None else expanded
+    if dry:
+        report['dryrun_text'] = final_text
+    if confirms is not None and not dry:
+        dryrun.check_confirmed(final_text, expected, confirms)
 
     if expanded is None:
         return (

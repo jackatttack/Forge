@@ -265,6 +265,18 @@ ENGINE_STATUS_HINTS = {
             'FORGE resume <stamp> does that without repeating what applied; the Resume: line near the top of this packet gives the exact command. It can be the last line of the bundle that makes the fix.',
         ],
     },
+    'SKIPPED_NOT_AS_SHOWN': {
+        'message': 'A file was not as the dry run showed it when this step came.',
+        'why': (
+            'A confirmed run does only what was shown. A script earlier in the '
+            'run, or something outside it, changed the file first.'
+        ),
+        'next': [
+            'Send what is left as a new bundle, with DRYRUN on top.',
+            'If a script is meant to make or change that file, put the steps that '
+            'use it in a second bundle.',
+        ],
+    },
     'SKIPPED_STALE_READ': {
         'message': 'The file changed since the pinned version was seen.',
         'why': (

@@ -34,6 +34,13 @@ class TestMiniForge(unittest.TestCase):
         self.assertIn("Unknown op: REPALCE", p)
         self.assertFalse((self.root / "b.py").exists())
 
+    def test_a_dry_run_is_refused_not_run(self):
+        change = "WRITE b.py\nBEGIN_BODY\nx = 1\nEND_BODY"
+        for top in ("DRYRUN\n", "ENV: pythonista\nDRYRUN\n", "ENV: pythonista DRYRUN\n",
+                    "# DRYRUN\n", "ENV: dry-run\n"):
+            self.assertIn("Status: FAILED_PARSE", self.run_b(top + change), top)
+            self.assertFalse((self.root / "b.py").exists())
+
     def test_unknown_and_duplicate_directive(self):
         p1 = self.run_b("WRITE a.py\nIF_VERSOIN: 1234\nBEGIN_BODY\nx = 1\nEND_BODY")
         self.assertIn("Unknown directive IF_VERSOIN", p1)

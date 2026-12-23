@@ -219,6 +219,7 @@ HINTS = {
             'FORGE config',
             'FORGE runs',
             'FORGE rerun <stamp>',
+            'FORGE confirm <stamp of a dry run>',
             'FORGE resume <stamp>',
         ],
     },
@@ -234,6 +235,11 @@ def validate(parsed_op):
     # with other operations, so refuse it here, before anything runs.
     # FORGE resume works the same way (forge/core/resume.py).
     words = str(_raw_args(parsed_op) or '').split()
+    if words and words[0] == 'confirm':
+        return [
+            'FORGE confirm must be the whole bundle, and is for the person who '
+            'read the dry run: send FORGE confirm <stamp> on its own.'
+        ]
     if words and words[0] in ('rerun', 'resume'):
         return [
             'FORGE %s must be the whole bundle or its last line: send '

@@ -17,7 +17,7 @@ outside this module.
 import os
 import time
 
-from forge.core.engine import execute_ops
+from forge.core.engine import execute_ops, validate_ops
 from forge.core.events import emit_event
 from forge.core.environment import normalise_environment
 from forge.core.hinting import render_parse_hints
@@ -29,6 +29,7 @@ from forge.core.registry import (
     discover_ops,
     set_user_ops_root,
 )
+from forge.core import dryrun
 from forge.core.run_storage import allocate_stamp, write_run
 
 
@@ -111,6 +112,7 @@ def _run_one(
     on_event=None,
     follow_on='',
     preceded_by='',
+    review=False,
 ):
     """
     Execute one Forge bundle using resolved environmental context.
@@ -210,6 +212,7 @@ def _run_one(
             project_root=project_root,
             environment=environment,
             mode=mode,
+            review=review,
         )
     except Exception as e:
         expanded_bundle_text = bundle_text
@@ -230,6 +233,11 @@ def _run_one(
         run.update(
             preparse_report
         )
+
+    # DRYRUN on top, or review: show what the bundle would do
+    # (forge.core.dryrun). A review that could not even be read must not run.
+    dry = review or 'dryrun_text' in run
+    expected = run.pop('confirm_expected', None)
 
     # FORGE resume: the operations that already applied in the resumed
     # run. Only their count stays on the run; the rest is working data.
@@ -260,6 +268,11 @@ def _run_one(
         if problem:
             run['errors'].append('FAILED_PARSE | RESUME :: ' + problem)
 
+    if dry and not run['errors']:
+        # The checks a real run makes before its first operation.
+        preflight_errors, preflight_hints = validate_ops(run['parsed_ops'])
+        run['errors'] = list(preflight_errors)
+
     run['parse_hints'] = (
         render_parse_hints(
             run['errors']
@@ -281,8 +294,19 @@ def _run_one(
         ),
     )
 
+    if run.get('confirms') and not run['errors']:
+        try:
+            dryrun.note_confirmed(run, environment)
+        except OSError as e:
+            run['errors'].append(
+                'FAILED_PARSE | CONFIRM :: Dry run %s could not be marked as used '
+                '(%s), so nothing ran.' % (run['confirms'], type(e).__name__)
+            )
+
     if run['errors']:
         run['results'] = []
+    elif dry:
+        run['results'] = [dryrun.perform(run, environment, stored=store)]
     else:
         run['results'] = execute_ops(
             run['parsed_ops'],
@@ -291,12 +315,16 @@ def _run_one(
             environment=environment,
             on_event=on_event,
             carried=carried,
+            step=dryrun.step_check(expected) if expected is not None else None,
         )
 
     run['status'] = final_status(
         run.get('results') or [],
         run.get('errors') or [],
     )
+    if [result.get('status') for result in run['results']] == [dryrun.DRYRUN]:
+        run['status'] = dryrun.DRYRUN
+    run.pop('dryrun_text', None)
 
     if follow_on and run['status'] != 'APPLIED':
         run['follow_on_skipped'] = True
@@ -305,11 +333,14 @@ def _run_one(
         # Only stored runs have a bundle to repair. A repair hint must
         # never cost the packet, so any problem just leaves it out.
         try:
-            run['repair'] = _repair_reference(run, environment, mode)
+            run['repair'] = (
+                dryrun.SEND_AGAIN if dry or run.get('confirms')
+                else _repair_reference(run, environment, mode)
+            )
         except Exception:
             run['repair'] = ''
 
-    if store and run['status'] == 'FAILED':
+    if store and run['status'] == 'FAILED' and not dry and not run.get('confirms'):
         # Only stored runs can be resumed. Like the repair hint, this must
         # never cost the packet, so any problem just leaves it out.
         try:
@@ -363,9 +394,13 @@ def run_text(
     forge_home=None,
     capabilities=None,
     on_event=None,
+    review=False,
 ):
     """
     Execute one submitted bundle and return its run.
+
+    review=True makes it a dry run whatever the bundle says on top: the host,
+    not the bundle, decided. See forge.core.dryrun.
 
     Nearly every bundle is one run (see _run_one). A bundle that ends with
     FORGE rerun <stamp> or FORGE resume <stamp> is two: the operations
@@ -387,9 +422,11 @@ def run_text(
         environment=environment,
         forge_home=forge_home,
         capabilities=capabilities,
+        review=review,
     )
 
-    split = split_follow_on(bundle_text)
+    # A dry run is one run. FORGE resume inside it is refused as it is parsed.
+    split = None if review or dryrun.starts_dry(bundle_text) else split_follow_on(bundle_text)
     if split is None:
         return _run_one(bundle_text, on_event=on_event, **shared)
 

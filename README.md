@@ -152,6 +152,8 @@ Both versions use the same basic development loop.
 | Language adapters | — | Extensible |
 | Run history | Last packet | Persistent history |
 | Custom operations | — | Yes |
+| Dry runs you confirm | — | Yes |
+| Workspaces for agents | — | On iPhone and iPad |
 
 Start with Mini Forge. Move to Forge when your projects need more
 powerful inspection, recovery or integration.
@@ -192,10 +194,11 @@ steps that already succeeded.
 
 ## Install Forge
 
-### Pythonista and Juno (iPhone or iPad)
+### Pythonista, Juno and PythonIDE (iPhone or iPad)
 
-**One script for both apps.** Make a new script, paste this in and run it.
-Run it again any time to update.
+**One script for every app.** Make a new script, paste this in and run it.
+Run it again any time to update. In PythonIDE, make it in the workspace folder
+you want Forge to work in.
 
     import urllib.request
     url = ('https://raw.githubusercontent.com/'
@@ -203,10 +206,19 @@ Run it again any time to update.
     source = urllib.request.urlopen(url).read()
     exec(compile(source, 'start.py', 'exec'), {'__name__': '__main__'})
 
-It installs Forge and [editorkit](https://github.com/jackatttack/editorkit),
-so every run opens in **Anvil**: what changed, what failed, previews of
-documents and pictures, and any questions your assistant asked. Your answers
-go back with the packet.
+What each app gets:
+
+| | Pythonista | Juno | PythonIDE |
+|---|---|---|---|
+| Forge | Yes | Yes | Yes |
+| [Workspaces](#hand-over-a-bigger-job) | Yes | Yes | Yes |
+| Anvil | Yes | Experimental | Runs show in the console |
+
+**Anvil** is where a run opens: a line you follow down, with a stop for each
+file, what failed and why, previews of documents and pictures, and any
+questions your assistant asked. Your answers go back with the packet. It needs
+[editorkit](https://github.com/jackatttack/editorkit), which the same script
+installs.
 
 Restart the app, then copy this and run Forge:
 
@@ -218,12 +230,13 @@ Paste the result into your AI chat.
 
 - in Pythonista, tap **Forge** in the wrench menu, or run `forge_entry.py`
 - in Juno, run `forge_entry.py`, and close Anvil with ✕ when you are done
+- in PythonIDE, run `forge-entry.py`
 
 Read the source first if you like:
 [start.py](bootstrap/start.py) picks
-[pythonista.py](bootstrap/pythonista.py) or [juno.py](bootstrap/juno.py).
-Running one of those two yourself asks before installing editorkit. Forge
-works without it.
+[pythonista.py](bootstrap/pythonista.py), [juno.py](bootstrap/juno.py) or
+[pythonide.py](bootstrap/pythonide.py). Forge works without editorkit: to
+leave it out, see the [installation guide](docs/INSTALLING.md).
 
 **Anvil in Juno is experimental.** It works by floating windows over the app,
 which Juno was not designed for, so a Juno update could break it. If a window
@@ -245,6 +258,30 @@ From a local repository checkout:
     python install.py --source .
 
 See the [installation guide](docs/INSTALLING.md) for other options.
+
+## Hand over a bigger job
+
+Some work is too big to pass back and forth. Pack the files for an agent that
+has its own computer, and let it build and test on a copy:
+
+    WORKSPACE pack
+    BEGIN_BODY
+    goal Add a high score table that survives a restart
+    own my_game
+    reference shared/drawing.py
+    END_BODY
+
+Attach the small zip it makes to your chat. The agent's tools and instructions
+are inside.
+
+One delivery comes back. It starts with `DRYRUN`, so running it changes nothing:
+Forge shows you every edit and every script, and refuses anything outside what
+you handed over. Only your confirmation applies it.
+
+`DRYRUN` works on any bundle, not only these. Put it alone on the line under
+`ENV:`, or on the first line.
+
+See [Forge workspaces](docs/WORKSPACES.md) for both sides of the contract.
 
 ## Going further
 

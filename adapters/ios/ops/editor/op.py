@@ -552,6 +552,43 @@ def effect(parsed_op):
     return 'workspace' if _open_request(parsed_op) is not None else 'read'
 
 
+def describe_dry_run(ctx, parsed_op, files):
+    """What a dry run says of this op (forge/core/dryrun): what it opens,
+    how much it asks, and any bundle it offers to run."""
+    request = _open_request(parsed_op)
+    if request is not None:
+        return {'words': 'Opens %s in the editor' % request[0],
+                'changes_files': False}
+    steps = _parse_body(parsed_op.get('body') or '') if parsed_op.get('body') else []
+    kinds = [step['kind'] for step in steps]
+    said = ['opens ' + step['path'] for step in steps if step['kind'] == 'open']
+    asks = sum(kinds.count(kind) for kind in ('ask', 'pick', 'scale', 'check'))
+    if asks:
+        said.append('asks %d question%s' % (asks, '' if asks == 1 else 's'))
+    offered = [step.get('content') or '' for step in steps if step['kind'] == 'copy']
+    if offered:
+        said.append('offers %d text%s to copy or run' % (
+            len(offered), '' if len(offered) == 1 else 's'))
+    answer = {'words': 'Shows you things: ' + ', '.join(said) if said else 'Looks only',
+              'changes_files': False}
+    if any(_runs_at_once(text) for text in offered):
+        answer.update(attention=True, words=answer['words'] + '. One of them is a bundle '
+                      'that would run at once, without being shown first')
+    return answer
+
+
+def _runs_at_once(text):
+    """True for a bundle offered with ▶ Run that has no DRYRUN on top."""
+    from forge.core.dryrun import starts_dry
+    from forge.core.parser import parse_bundle
+    from forge.core.preparse import take_env_header
+
+    if starts_dry(text):
+        return False
+    parsed = parse_bundle(take_env_header(text)[0])
+    return bool(parsed['ops']) and not parsed['errors']
+
+
 def validate(parsed_op):
     errors = []
     body = parsed_op.get('body') or ''

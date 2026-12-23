@@ -150,7 +150,16 @@ def execute_ops(
     environment=None,
     on_event=None,
     carried=None,
+    step=None,
 ):
+    """Run every operation in order and return their results.
+
+    step(ctx, number, parsed_op) is asked before each operation that is about
+    to run. None lets it. A (status, message) pair is its result instead, and
+    any status but APPLIED stops every later effect. Dry runs use it to stand
+    in for what is not tried, and confirmed runs to check that each step finds
+    what was shown (forge.core.dryrun).
+    """
     environment = (
         environment
         or (run or {}).get('environment')
@@ -359,6 +368,25 @@ def execute_ops(
                     stop_reason = '%s on %s' % (op_name, target or '?')
                 ctx['last'] = result
                 continue
+
+        instead = step(ctx, index, parsed_op) if step is not None else None
+        if instead:
+            result['status'], result['message'] = instead
+            _finish_result(
+                run,
+                results,
+                mod,
+                result,
+                on_event=on_event,
+                index=index,
+                total=total_ops,
+                started_at=started_at,
+            )
+            if result_failed(result):
+                blocked_by = index
+                stop_reason = '%s on %s' % (op_name, target or '?')
+            ctx['last'] = result
+            continue
 
         stale_message = check_pin(ctx, parsed_op, pin_snapshot)
         if stale_message:
