@@ -5,8 +5,7 @@ Role: run · Part of: forge/bootstrap · Entry
 
 One script for every app. It works out which app it is running in, then runs
 that app's own bootstrap (pythonista.py, juno.py or pythonide.py, beside this
-file on GitHub). In Pythonista and Juno that brings editorkit too, so runs
-open in Anvil. PythonIDE shows runs in its own console.
+file on GitHub). Each brings editorkit too, so runs open in Anvil.
 
 In PythonIDE, run it from the workspace folder you want Forge to work in.
 """

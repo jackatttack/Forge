@@ -8,7 +8,8 @@ Role: run · Part of: forge/adapters/juno · Entry
 2. Run forge_entry.py from Juno's Documents folder (a Shortcut can do it).
 3. Forge runs against Documents; its state lives in Documents/.forge.
 4. The packet is copied back to the clipboard.
-5. With editorkit installed, the run opens in Anvil. Close it to finish.
+5. With editorkit installed, the run opens in Anvil. Close it to finish. Confirm run
+   and Run clipboard there go straight on to the next bundle.
 
 Juno has no clipboard module, so juno_clipboard.py, installed next to this
 file, reaches iOS UIPasteboard through ctypes.
@@ -68,15 +69,24 @@ def set_clipboard(text):
 
 
 def show_in_anvil(run):
-    """Presentation only: never raises, and the packet is already copied."""
+    """True when a button in Anvil asks for the clipboard to be run next.
+
+    Presentation only: never raises, and the packet is already copied."""
     try:
-        from forge.adapters.juno import run_view
-        run_view.show(run, PROJECT_ROOT, FORGE_HOME)
+        from forge.adapters import over_app
+        return over_app.show(run, PROJECT_ROOT, FORGE_HOME, app="juno")
     except Exception:
         print("Anvil did not open.\n" + traceback.format_exc(limit=3))
+        return False
 
 
 def main():
+    while run_clipboard():
+        print()
+
+
+def run_clipboard():
+    """Run the bundle on the clipboard once. True when another should follow."""
     print("=== FORGE CLIPBOARD BRIDGE (Juno) ===")
     print("Project root:", PROJECT_ROOT)
 
@@ -84,14 +94,14 @@ def main():
         bundle = clipboard.get()
     except Exception:
         print("Could not read the clipboard.\n" + traceback.format_exc())
-        return
+        return False
 
     if not bundle.strip():
         message = ("=== FORGE BRIDGE ERROR ===\n\nClipboard is empty.\n"
                    "Copy a Forge bundle first, then run this again.")
         set_clipboard(message)
         print(message)
-        return
+        return False
 
     finished = []
     try:
@@ -115,8 +125,7 @@ def main():
         print(packet)
         print("Juno could not update the clipboard.")
 
-    if finished and SHOW_ANVIL:
-        show_in_anvil(finished[0])
+    return bool(finished and SHOW_ANVIL and show_in_anvil(finished[0]))
 
 
 if __name__ == "__main__":

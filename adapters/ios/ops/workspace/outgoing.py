@@ -25,7 +25,8 @@ import forge_workspace_records as records
 
 SEEN_AS = "Files > On My iPhone > Pythonista 3 > "
 # Apps whose project root the person can open themselves, and what to call it.
-OPEN_ROOTS = {"juno": "Juno's Documents folder", "pythonide": "your PythonIDE workspace"}
+OPEN_ROOTS = {"juno": "Juno's file list, beside forge_entry.py",
+              "pythonide": "your PythonIDE workspace, beside forge-entry.py"}
 
 
 # ---- Rules (do not tune) -----------------------------------------------
@@ -73,7 +74,7 @@ def leave_in_root(root, name, data, instead_of, called):
     for other in instead_of:
         if (root / other).is_file():
             (root / other).unlink()
-    return str(root / name), ["Saved in %s, as %s" % (called, name),
+    return str(root / name), ["Saved as %s in %s" % (name, called),
                               "It replaces the last one."]
 
 

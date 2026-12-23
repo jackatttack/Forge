@@ -10,7 +10,9 @@ Workflow:
 3. Forge executes against the current working directory.
 4. The canonical return packet is copied back to the clipboard.
 
-When Rich is available, forge_live_ui.py provides the live dashboard.
+When Rich is available, forge_live_ui.py provides the live dashboard. With
+editorkit installed, the finished run opens in Anvil. Close it to finish. Confirm run
+and Run clipboard there go straight on to the next bundle.
 """
 
 import os
@@ -22,6 +24,7 @@ import forge
 
 MODE = "dev"
 STORE_RUN = True
+SHOW_ANVIL = True       # False: only the packet and the console
 
 PROJECT_ROOT = os.getcwd()
 FORGE_HOME = os.path.join(
@@ -113,7 +116,26 @@ def make_progress():
         return PlainProgress()
 
 
+def show_in_anvil(run):
+    """True when a button in Anvil asks for the clipboard to be run next.
+
+    Presentation only: never raises, and the packet is already copied."""
+    try:
+        from forge.adapters import over_app
+
+        return over_app.show(run, PROJECT_ROOT, FORGE_HOME, app="pythonide")
+    except Exception:
+        print("Anvil did not open.\n" + traceback.format_exc(limit=3))
+        return False
+
+
 def main():
+    while run_clipboard():
+        print()
+
+
+def run_clipboard():
+    """Run the bundle on the clipboard once. True when another should follow."""
     print("=== FORGE CLIPBOARD BRIDGE ===")
     print("Project root:", PROJECT_ROOT)
     print("Forge home:  ", FORGE_HOME)
@@ -129,7 +151,7 @@ def main():
             + traceback.format_exc()
         )
         print(message)
-        return
+        return False
 
     if not bundle or not bundle.strip():
         message = (
@@ -148,7 +170,7 @@ def main():
         print(
             message
         )
-        return
+        return False
 
     print(
         "Clipboard input: {} characters".format(
@@ -182,9 +204,10 @@ def main():
         print(
             packet
         )
-        return
+        return False
 
     progress = make_progress()
+    run = None
 
     try:
         run = forge.run_text(
@@ -244,6 +267,8 @@ def main():
         print(
             "PythonIDE could not update the clipboard."
         )
+
+    return bool(run and SHOW_ANVIL and show_in_anvil(run))
 
 
 if __name__ == "__main__":

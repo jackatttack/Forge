@@ -1469,7 +1469,8 @@ def parser():
         action='store_true',
         help=(
             'Do not install editorkit. It comes with an install from '
-            'GitHub in Pythonista and Juno, so that runs open in Anvil.'
+            'GitHub in Pythonista, Juno and PythonIDE, so that runs open '
+            'in Anvil.'
         ),
     )
 
@@ -1683,26 +1684,21 @@ def main(argv=None):
 
         extras = []
 
-        # EDITOR asks its questions in Anvil, which PythonIDE does not have.
-        if pythonista or juno_documents:
-            extras.append((
-                'EDITOR op',
-                install_op(source_root, installed['forge_home'], 'editor'),
-            ))
+        in_an_app = pythonista or juno_documents or pythonide_workspace
 
-        if pythonista or juno_documents or pythonide_workspace:
-            extras.append((
-                'WORKSPACE op',
-                install_op(source_root, installed['forge_home'], 'workspace'),
-            ))
+        if in_an_app:
+            for name in ('editor', 'workspace'):
+                extras.append((
+                    name.upper() + ' op',
+                    install_op(source_root, installed['forge_home'], name),
+                ))
 
         if pythonista:
             extras.append(('Wrench menu', add_to_wrench_menu()))
 
         # A local checkout never fetches it: that is how Forge is developed, and
         # the editorkit already there may be newer than the one on GitHub.
-        if ((pythonista or juno_documents) and args.github
-                and not args.without_editorkit):
+        if in_an_app and args.github and not args.without_editorkit:
             extras.append(('editorkit', install_editorkit()))
 
         print('')

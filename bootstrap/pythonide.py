@@ -28,7 +28,8 @@ REPOSITORY = 'jackatttack/Forge'
 REF = 'main'
 
 
-def main():
+def main(editorkit='yes'):
+    """editorkit: 'yes', or 'no' for Forge on its own."""
     installer_url = (
         'https://raw.githubusercontent.com/'
         + REPOSITORY
@@ -87,7 +88,7 @@ def main():
             '--pythonide-workspace',
             workspace,
             '--force',
-        ]
+        ] + ([] if editorkit == 'yes' else ['--without-editorkit'])
 
         try:
             runpy.run_path(

@@ -58,7 +58,7 @@ The core runtime is the same in every app. What goes beside it differs:
 
     Pythonista   forge_entry.py, the wrench menu, EDITOR, WORKSPACE, editorkit
     Juno         forge_entry.py, juno_clipboard.py, EDITOR, WORKSPACE, editorkit
-    PythonIDE    forge-entry.py, forge_live_ui.py, WORKSPACE
+    PythonIDE    forge-entry.py, forge_live_ui.py, EDITOR, WORKSPACE, editorkit
 
 EDITOR and WORKSPACE go into Forge's ops folder. An op of the same name that you
 wrote yourself is left alone.

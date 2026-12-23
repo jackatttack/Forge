@@ -212,7 +212,7 @@ What each app gets:
 |---|---|---|---|
 | Forge | Yes | Yes | Yes |
 | [Workspaces](#hand-over-a-bigger-job) | Yes | Yes | Yes |
-| Anvil | Yes | Experimental | Runs show in the console |
+| Anvil | Yes | Experimental | Experimental |
 
 **Anvil** is where a run opens: a line you follow down, with a stop for each
 file, what failed and why, previews of documents and pictures, and any
@@ -230,7 +230,7 @@ Paste the result into your AI chat.
 
 - in Pythonista, tap **Forge** in the wrench menu, or run `forge_entry.py`
 - in Juno, run `forge_entry.py`, and close Anvil with ✕ when you are done
-- in PythonIDE, run `forge-entry.py`
+- in PythonIDE, run `forge-entry.py`, and close Anvil the same way
 
 Read the source first if you like:
 [start.py](bootstrap/start.py) picks
@@ -238,10 +238,10 @@ Read the source first if you like:
 [pythonide.py](bootstrap/pythonide.py). Forge works without editorkit: to
 leave it out, see the [installation guide](docs/INSTALLING.md).
 
-**Anvil in Juno is experimental.** It works by floating windows over the app,
-which Juno was not designed for, so a Juno update could break it. If a window
-ever causes trouble, set `SHOW_ANVIL = False` in `forge_entry.py`. Forge
-itself does not depend on it.
+**Anvil in Juno and PythonIDE is experimental.** It works by floating windows
+over the app, which neither was designed for, so an app update could break it.
+If a window ever causes trouble, set `SHOW_ANVIL = False` in the launcher.
+Forge itself does not depend on it.
 
 ### Desktop
 

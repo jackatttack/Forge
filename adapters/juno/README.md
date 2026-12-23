@@ -20,6 +20,7 @@ If Anvil does not open, the console says why and which folder it looked in. A
 Shortcut that still runs a launcher from an old folder is the usual reason.
 
 With editorkit installed, a finished run opens in Anvil, in a window over
-Juno (forge/adapters/juno/run_view.py). The script waits until you close it.
+Juno (forge/adapters/over_app.py). The script waits until you close it.
+Confirm run and Run clipboard close it and go straight on to the next bundle.
 Set SHOW_ANVIL = False in forge_entry.py to turn that off, or "presenter":
 "builtin" in .forge/forge.json.

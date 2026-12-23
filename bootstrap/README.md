@@ -71,5 +71,5 @@ app's bootstrap. The README points here.
 
 ## editorkit
 
-install.py brings editorkit in Pythonista and Juno when it installs from
-GitHub. The two bootstraps take main(editorkit='no') to leave it out.
+install.py brings editorkit when it installs from GitHub. Each app's bootstrap
+takes main(editorkit='no') to leave it out.

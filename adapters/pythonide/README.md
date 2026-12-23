@@ -35,8 +35,9 @@ terminal escape sequences into Forge's RUN output.
 
 ## Dry runs and workspaces
 
-There is no Anvil here, so a dry run is read in its packet. To apply one, copy
-the line it gives you and run Forge again:
+With editorkit installed, a run opens in Anvil and a dry run has a Confirm run
+button. Without it, read the dry run's packet, copy the line it gives you and run
+Forge again:
 
     FORGE confirm <stamp>
 

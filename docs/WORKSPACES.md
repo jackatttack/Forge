@@ -60,8 +60,8 @@ With both, Forge tries the file edits on copies and shows you every change, ever
 script in full, and anything it would send to the chat. It cannot be confirmed if it
 goes outside own, runs a script it was not given, installs or downloads something.
 
-To apply it, press Confirm run in Anvil. In PythonIDE, or anywhere without Anvil, read
-the packet, then run this yourself, with the stamp the packet gives:
+To apply it, press Confirm run in Anvil. Without Anvil, read the packet, then run this
+yourself, with the stamp the packet gives:
 
     FORGE confirm 20261223_120000
 

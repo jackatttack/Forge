@@ -74,7 +74,7 @@ class Installed(unittest.TestCase):
 
     def test_the_pack_brings_all_an_agent_needs(self):
         packet = self.pack()['packet']
-        self.assertIn("Juno's Documents folder", packet)
+        self.assertIn("Juno's file list, beside forge_entry.py", packet)
         names = self.names()
         for wanted in ('my_game/main.py', 'tools/off_device/desk.py',
                        'dev/forge/repo/forge/standard.py',

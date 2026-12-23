@@ -12,13 +12,14 @@ import os
 import shutil
 import sys
 import tempfile
+import types
 import unittest
 from unittest import mock
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
 
-from forge.adapters.juno import run_view  # noqa: E402
+from forge.adapters import over_app  # noqa: E402
 
 
 def load(*parts):
@@ -148,7 +149,7 @@ class Starter(unittest.TestCase):
         return words
 
     def test_editorkit_comes_unless_you_say_no(self):
-        for name in ('pythonista.py', 'juno.py'):
+        for name in ('pythonista.py', 'juno.py', 'pythonide.py'):
             self.assertNotIn('--without-editorkit', self.options(name))
             self.assertIn('--without-editorkit', self.options(name, editorkit='no'))
 
@@ -180,11 +181,12 @@ class WholeInstall(TempHome):
         self.assertIn('WORKSPACE op: installed', said)
         self.assertIn('editorkit: installed', said)
 
-    def test_pythonide_gets_forge_and_workspace(self):
+    def test_pythonide_gets_everything_too(self):
         said, fetched = self.install('--github', 'a/b', '--pythonide-workspace', self.home)
-        self.assertEqual(fetched, 0)
-        self.assertTrue(self.has('.forge/ops/workspace/op.py'))
-        self.assertFalse(self.has('.forge/ops/editor'))
+        self.assertEqual(fetched, 1)
+        for wanted in ('forge-entry.py', 'forge/adapters/over_app.py',
+                       '.forge/ops/workspace/op.py', '.forge/ops/editor/op.py'):
+            self.assertTrue(self.has(wanted), wanted)
 
     def test_a_checkout_never_fetches_editorkit(self):
         self.assertEqual(self.install('--source', REPO_ROOT, '--juno-documents',
@@ -199,32 +201,84 @@ class WholeInstall(TempHome):
             self.assertIn('no signal', installer.install_editorkit())
 
 
-class JunoRunView(TempHome):
+class OverTheApp(TempHome):
 
     def test_builtin_means_no_window(self):
         self.write('forge.json', json.dumps({'config_version': 1, 'presenter': 'builtin'}))
-        self.assertIsNone(run_view.view_package(self.home))
+        self.assertIsNone(over_app.view_package(self.home))
 
     def test_the_anvil_inside_forge_by_default(self):
-        self.assertEqual(run_view.view_package(self.home), run_view.BUNDLED)
+        self.assertEqual(over_app.view_package(self.home), over_app.BUNDLED)
 
     def test_a_presenter_of_your_own(self):
         self.write('forge.json', json.dumps({'config_version': 1,
                                              'presenter': 'anvil.forge_presenter'}))
-        self.assertEqual(run_view.view_package(self.home), 'anvil')
+        self.assertEqual(over_app.view_package(self.home), 'anvil')
 
     def test_copied_bundles_are_addressed_to_juno(self):
         for given, wanted in (('ENV: pythonista\nREVERT x\n', 'ENV: juno\nREVERT x\n'),
                               ('FORGE confirm x\n', 'ENV: juno\nFORGE confirm x\n'),
                               ('=== FORGE RUN ===\n', '=== FORGE RUN ===\n'), ('', '')):
-            self.assertEqual(run_view.for_juno(given), wanted)
+            self.assertEqual(over_app.addressed(given, 'juno'), wanted)
 
     def test_without_editorkit_it_says_what_is_missing(self):
         with contextlib.redirect_stdout(io.StringIO()) as said, \
-                mock.patch.object(run_view, 'missing', return_value=['editorkit']):
-            self.assertFalse(run_view.show({'status': 'APPLIED'}, self.home, self.home))
+                mock.patch.object(over_app, 'missing', return_value=['editorkit']):
+            self.assertFalse(over_app.show({'status': 'APPLIED'}, self.home, self.home))
         self.assertIn('editorkit is not installed', said.getvalue())
         self.assertIn('site-packages', said.getvalue())
+
+    def test_a_button_that_runs_a_bundle_ends_the_window_and_says_so(self):
+        """What the launcher loops on, with Anvil and editorkit both pretended."""
+        for tapped in (True, False):
+            closed, buttons = [], []
+            kit = types.SimpleNamespace(
+                close_windows=lambda: closed.append(True),
+                _app=types.SimpleNamespace(on_main=lambda function: function))
+
+            @contextlib.contextmanager
+            def windows(log):
+                yield kit
+
+            def fit(package, home, app, run_again):
+                def show_after_run(run):
+                    if tapped:
+                        run_again()
+                return types.SimpleNamespace(show_after_run=show_after_run)
+            with mock.patch.dict(sys.modules, editorkit_juno=types.SimpleNamespace(
+                    windows=windows)), mock.patch.object(over_app, 'missing', return_value=[]), \
+                    mock.patch.object(over_app, 'fit', side_effect=fit):
+                again = over_app.show({'status': 'DRYRUN'}, self.home, self.home, 'pythonide')
+            self.assertEqual((again, bool(closed)), (tapped, tapped))
+
+
+class Launchers(TempHome):
+    """The two launchers go on to the next bundle when Anvil asks for it."""
+
+    def goes_round(self, *parts):
+        import forge
+        waiting = ['WRITE a.txt\nBEGIN' + '_BODY\none\nEND' + '_BODY\n', 'READ a.txt\n']
+        copied, again = [], iter([True, False])
+        clip = types.SimpleNamespace(get=lambda: waiting.pop(0), set=copied.append)
+        before = os.getcwd()
+        os.chdir(self.home)
+        self.addCleanup(os.chdir, before)
+        with mock.patch.dict(sys.modules, clipboard=clip, juno_clipboard=clip, forge=forge), \
+                contextlib.redirect_stdout(io.StringIO()):
+            launcher = load(*parts)
+            launcher.PROJECT_ROOT = self.home
+            launcher.FORGE_HOME = os.path.join(self.home, '.forge')
+            launcher.show_in_anvil = lambda run: next(again)
+            launcher.main()
+        self.assertEqual(waiting, [])
+        self.assertEqual(len(copied), 2)
+        self.assertIn('one', copied[1])
+
+    def test_juno(self):
+        self.goes_round('adapters', 'juno', 'forge_entry.py')
+
+    def test_pythonide(self):
+        self.goes_round('adapters', 'pythonide', 'forge-entry.py')
 
 
 if __name__ == '__main__':

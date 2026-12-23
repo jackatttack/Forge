@@ -22,7 +22,7 @@ The packet says where the zip was saved, and each replaces the last one:
 
     Pythonista   Files > On My iPhone > Pythonista 3. If iOS will not say where that
                  is, the packet says so first and names the other place
-    Juno         Juno's Documents folder
+    Juno         Juno's file list, beside forge_entry.py
     PythonIDE    the workspace folder
 
 The agent's tools, Forge's engine and the guide are always added, from this workspace
